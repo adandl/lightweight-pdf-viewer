@@ -1,4 +1,4 @@
-/* ── MuPDF separations prototype (mupdf.html) ─────────────────────────────── */
+/* ── MuPDF separations viewer (index.html) ─────────────────────────────── */
 #mu-app {
   display: grid;
   grid-template-rows: var(--toolbar-h) 1fr var(--status-h);

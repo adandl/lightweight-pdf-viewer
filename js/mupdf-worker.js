@@ -1,4 +1,4 @@
-// MuPDF render worker for the separations prototype (mupdf.html).
+// MuPDF render worker for the viewer (index.html).
 // Runs the WASM build in vendor/mupdf off the main thread and returns raw
 // separation pixmaps: C, M, Y, K, spot1 … spotN, one byte per channel.
 
