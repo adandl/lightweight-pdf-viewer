@@ -954,7 +954,7 @@ export function createCompare(app) {
   $('mu-cmp-view-cmp').addEventListener('click', () => { stopBlink(); setView('cmp'); });
   $('mu-swap').addEventListener('click', toggle);
   $('mu-blink').addEventListener('click', () => (blinkTimer ? stopBlink() : startBlink()));
-  // Let Space/X go to the viewer instead of re-pressing the last tapped button.
+  // Let X go to the viewer instead of re-pressing the last tapped button.
   ['mu-swap', 'mu-blink', 'mu-cmp-view-ref', 'mu-cmp-view-cmp'].forEach((id) => $(id).addEventListener('click', (e) => e.currentTarget.blur()));
   $('mu-cmp-diff').addEventListener('change', (e) => { cmp.showDiff = e.target.checked; drawOverlay(); drawRegions(); });
   $('mu-cmp-threshold').addEventListener('input', (e) => {

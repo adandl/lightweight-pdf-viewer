@@ -553,6 +553,46 @@ async function zoomAt(z, cx, cy) {
     top: stage.offsetTop + cy * state.zoom - area.clientHeight / 2,
   });
 }
+// ── Hand tool: hold Space and drag to pan (like Photoshop) ───────────────────
+// Takes precedence over magnifier and eyedropper while Space is held; on
+// release the previous tool is active again (it was never switched off).
+const areaEl = $('mu-area');
+function setPanKey(on) {
+  state.panKey = on;
+  areaEl.classList.toggle('mu-pan', on);
+  if (!on && state.panDrag) { state.panDrag = null; areaEl.classList.remove('mu-panning'); }
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || !state.plates) return;
+  e.preventDefault(); // no page scroll, no button press
+  if (!e.repeat) setPanKey(true);
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') setPanKey(false); });
+window.addEventListener('blur', () => setPanKey(false));
+areaEl.addEventListener('pointerdown', (e) => {
+  if (!state.panKey) return;
+  e.preventDefault();
+  e.stopPropagation(); // keep magnifier / eyedropper out of it
+  areaEl.setPointerCapture(e.pointerId);
+  state.panDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, sl: areaEl.scrollLeft, st: areaEl.scrollTop };
+  areaEl.classList.add('mu-panning');
+}, true);
+areaEl.addEventListener('pointermove', (e) => {
+  const d = state.panDrag;
+  if (!d || d.id !== e.pointerId) return;
+  e.stopPropagation();
+  areaEl.scrollLeft = d.sl - (e.clientX - d.x);
+  areaEl.scrollTop = d.st - (e.clientY - d.y);
+}, true);
+const endPan = (e) => {
+  if (!state.panDrag || state.panDrag.id !== e.pointerId) return;
+  e.stopPropagation();
+  state.panDrag = null;
+  areaEl.classList.remove('mu-panning');
+};
+areaEl.addEventListener('pointerup', endPan, true);
+areaEl.addEventListener('pointercancel', endPan, true);
+
 // Mac: Ctrl+click would open the context menu; with the magnifier it zooms out.
 canvas.addEventListener('contextmenu', (e) => { if (state.zoomTool) e.preventDefault(); });
 // Show a zoom-out cursor while Ctrl or Option is held.
@@ -829,7 +869,6 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'z' || e.key === 'Z') { if (state.plates) setZoomTool(!state.zoomTool); }
   else if (e.key === 'b' || e.key === 'B') { if (state.plates) setShowBoxes(!state.showBoxes); }
   else if (e.key === 'x' || e.key === 'X') compare.toggleView();
-  else if (e.key === ' ' && compare.active) { e.preventDefault(); compare.toggleView(); }
   else if (e.key === 'n') compare.nextRegion(1);
   else if (e.key === 'N') compare.nextRegion(-1);
 });

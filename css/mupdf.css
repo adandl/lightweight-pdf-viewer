@@ -203,3 +203,7 @@
 /* Sharp raster of the visible part at high zoom (positioned in page CSS px). */
 .mu-detail { position: absolute; pointer-events: none; }
 #mu-stage.mu-zoomtool.mu-zoomout #mu-canvas { cursor: zoom-out; }
+/* Hand tool (hold Space) */
+#mu-area.mu-pan, #mu-area.mu-pan #mu-canvas { cursor: grab !important; }
+#mu-area.mu-panning, #mu-area.mu-panning #mu-canvas { cursor: grabbing !important; }
+#mu-area.mu-pan { user-select: none; -webkit-user-select: none; }
