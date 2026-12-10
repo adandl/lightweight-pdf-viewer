@@ -1,0 +1,65 @@
+# Builds the GitHub Pages site into the `gh-pages` branch:
+#   /          → the `main` branch (the published viewer)
+#   /preview/  → the feature branch below, for testing before it is merged
+# Pages must be set to "Deploy from a branch: gh-pages / (root)" once
+# (Settings → Pages). samples/ (customer files) is never copied.
+name: Pages (main + preview)
+
+on:
+  push:
+    branches: [main, claude/project-thread-amgcya]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages-build
+  cancel-in-progress: true
+
+env:
+  PREVIEW_BRANCH: claude/project-thread-amgcya
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+
+      - name: Check out preview branch (if it still exists)
+        id: preview
+        run: |
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" "$PREVIEW_BRANCH" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.preview.outputs.exists == 'true'
+        with:
+          ref: ${{ env.PREVIEW_BRANCH }}
+          path: preview
+
+      - name: Assemble site
+        run: |
+          mkdir site
+          rsync -a --exclude .git --exclude .github --exclude samples main/ site/
+          if [ -d preview ]; then
+            mkdir -p site/preview
+            rsync -a --exclude .git --exclude .github --exclude samples preview/ site/preview/
+          fi
+          touch site/.nojekyll
+          find site -path '*/samples*' -prune -print | grep . && { echo "samples/ must not be published"; exit 1; } || true
+
+      - name: Publish to gh-pages
+        run: |
+          cd site
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Pages: main ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

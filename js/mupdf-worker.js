@@ -1,16 +1,27 @@
-// MuPDF render worker for the separations prototype (mupdf.html).
+// MuPDF render worker for the viewer (index.html).
 // Runs the WASM build in vendor/mupdf off the main thread and returns raw
 // separation pixmaps: C, M, Y, K, spot1 … spotN, one byte per channel.
 
 import * as mupdf from '../vendor/mupdf/mupdf.js';
 
-let doc = null;
+// Two documents can be open: the reference ('ref', the one shown) and an
+// optional second PDF to compare it with ('cmp').
+const docs = { ref: null, cmp: null };
+let doc = null; // the reference document; layers always apply to it
 
-function open(buffer) {
-  if (doc) { doc.destroy(); doc = null; }
-  doc = mupdf.Document.openDocument(buffer, 'application/pdf');
-  if (!(doc instanceof mupdf.PDFDocument)) throw new Error('Not a PDF file');
-  return { pages: doc.countPages(), layers: listLayers() };
+function open(buffer, key = 'ref') {
+  if (docs[key]) { docs[key].destroy(); docs[key] = null; }
+  const d = mupdf.Document.openDocument(buffer, 'application/pdf');
+  if (!(d instanceof mupdf.PDFDocument)) { d.destroy(); throw new Error('Not a PDF file'); }
+  docs[key] = d;
+  if (key === 'ref') { doc = d; return { pages: d.countPages(), layers: listLayers() }; }
+  return { pages: d.countPages(), layers: [] };
+}
+
+function close(key) {
+  if (docs[key]) { docs[key].destroy(); docs[key] = null; }
+  if (key === 'ref') doc = null;
+  return {};
 }
 
 // Optional content groups. Visibility set here applies to both the View and
@@ -46,10 +57,31 @@ function pageBoxes(page) {
   return boxes;
 }
 
-function render({ page: pageNo, scale, usage, box }) {
+// `clip` (optional): [x0, y0, x1, y1] in points from the top-left of `box`.
+// Only that part of the page is rendered (used for the sharp detail view at
+// high zoom). The page's ArtBox is set to the clip for the render and restored
+// afterwards; the document itself is never saved.
+function render({ page: pageNo, scale, usage, box, doc: key = 'ref', clip = null }) {
   const t0 = performance.now();
-  const page = doc.loadPage(pageNo - 1);
-  const pix = page.toSeparationsPixmap(mupdf.Matrix.scale(scale, scale), usage, box);
+  const d = docs[key];
+  if (!d) throw new Error('No document');
+  if (pageNo < 1 || pageNo > d.countPages()) throw new Error(`Page ${pageNo} does not exist`);
+  const page = d.loadPage(pageNo - 1);
+  const bounds = page.getBounds(box);
+  let pix;
+  if (clip) {
+    const obj = page.getObject();
+    const orig = obj.get('ArtBox');
+    const keep = orig && !orig.isNull() ? orig : null;
+    try {
+      page.setPageBox('ArtBox', [bounds[0] + clip[0], bounds[1] + clip[1], bounds[0] + clip[2], bounds[1] + clip[3]]);
+      pix = page.toSeparationsPixmap(mupdf.Matrix.scale(scale, scale), usage, 'ArtBox');
+    } finally {
+      if (keep) obj.put('ArtBox', keep); else obj.delete('ArtBox');
+    }
+  } else {
+    pix = page.toSeparationsPixmap(mupdf.Matrix.scale(scale, scale), usage, box);
+  }
   const W = pix.getWidth(), H = pix.getHeight();
   const n = pix.getNumberOfComponents();
   const stride = pix.getStride();
@@ -61,19 +93,22 @@ function render({ page: pageNo, scale, usage, box }) {
   for (let y = 0; y < H; y++) data.set(src.subarray(y * stride, y * stride + row), y * row);
 
   const seps = pix.getSeparations();
-  const overprint = page.usesOverprint();
-  const bounds = page.getBounds(box);
-  const boxes = pageBoxes(page);
+  // Where the raster starts, in points from the top-left of `box`.
+  const origin = [pix.getX() / scale - bounds[0], pix.getY() / scale - bounds[1]];
+  const overprint = clip ? null : page.usesOverprint();
+  const boxes = clip ? null : pageBoxes(page);
   pix.destroy();
   page.destroy();
-  return { W, H, n, data, seps, overprint, bounds, boxes, ms: Math.round(performance.now() - t0) };
+  return { W, H, n, data, seps, overprint, bounds, boxes, origin, ms: Math.round(performance.now() - t0) };
 }
 
 self.onmessage = (e) => {
   const msg = e.data;
   try {
     if (msg.type === 'open') {
-      self.postMessage({ type: 'opened', id: msg.id, ...open(msg.buffer) });
+      self.postMessage({ type: 'opened', id: msg.id, ...open(msg.buffer, msg.doc) });
+    } else if (msg.type === 'close') {
+      self.postMessage({ type: 'closed', id: msg.id, ...close(msg.doc) });
     } else if (msg.type === 'layers') {
       self.postMessage({ type: 'layers', id: msg.id, ...setLayers(msg.changes) });
     } else if (msg.type === 'render') {
