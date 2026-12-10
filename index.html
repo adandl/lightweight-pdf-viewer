@@ -29,6 +29,9 @@
         <span id="mu-zoom">100%</span>
         <button class="btn" id="mu-zoom-in" disabled title="Zoom in (+)">+</button>
         <button class="btn" id="mu-fit" disabled title="Fit page">Fit</button>
+        <button class="btn" id="mu-zoom-tool" disabled title="Magnifier: drag a rectangle to zoom into it, tap to zoom in (Z)" aria-label="Zoom to rectangle">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 6.5h4M6.5 4.5v4" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
       </div>
       <div class="toolbar-group">
         <button class="btn" id="mu-boxes" disabled title="Show page boxes: Trim, Bleed, Art, Crop (B)">Boxes</button>
@@ -172,6 +175,7 @@
           <svg id="mu-boxes-overlay" class="mu-overlay" aria-hidden="true"></svg>
           <svg id="mu-marks" class="mu-overlay" aria-hidden="true"></svg>
           <div id="mu-side-badge" hidden></div>
+          <div id="mu-zoom-rect" hidden></div>
         </div>
       </div>
     </div>

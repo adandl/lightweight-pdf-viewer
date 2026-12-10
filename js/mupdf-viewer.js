@@ -80,7 +80,7 @@ const compare = createCompare({
 });
 
 function enableControls(on) {
-  ['mu-prev', 'mu-next', 'mu-zoom-in', 'mu-zoom-out', 'mu-fit', 'mu-eyedropper', 'mu-boxes']
+  ['mu-prev', 'mu-next', 'mu-zoom-in', 'mu-zoom-out', 'mu-fit', 'mu-eyedropper', 'mu-boxes', 'mu-zoom-tool']
     .forEach((id) => { $(id).disabled = !on; });
   if (on) {
     $('mu-prev').disabled = state.page <= 1;
@@ -342,6 +342,7 @@ function showProbe(reading, p) {
 }
 
 function setEyedropper(on) {
+  if (on) setZoomTool(false);
   state.eyedropper = on;
   $('mu-eyedropper').classList.toggle('btn-active', on);
   $('mu-stage').classList.toggle('mu-eyedropper', on);
@@ -352,6 +353,7 @@ function setEyedropper(on) {
 // on, a click (mouse) or tap/drag-and-release (finger, pencil) pins a sample.
 // While a finger is down the cross follows it, so the point is visible.
 canvas.addEventListener('pointermove', (e) => {
+  if (state.zoomDrag) { zoomDragMove(e); return; }
   const p = eventToPixel(e);
   if (!p) return;
   if (e.pointerType === 'mouse' && !state.pending) { showProbe(readAt(p.x, p.y), p); return; }
@@ -362,6 +364,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 canvas.addEventListener('pointerdown', (e) => {
+  if (state.zoomTool) { zoomDragStart(e); return; }
   if (!state.eyedropper) return;
   const p = eventToPixel(e);
   if (!p) return;
@@ -384,8 +387,78 @@ function finishPending(e, keep) {
   }
   renderMarks();
 }
-canvas.addEventListener('pointerup', (e) => finishPending(e, true));
-canvas.addEventListener('pointercancel', (e) => finishPending(e, false));
+canvas.addEventListener('pointerup', (e) => { if (state.zoomDrag) zoomDragEnd(e, true); else finishPending(e, true); });
+canvas.addEventListener('pointercancel', (e) => { if (state.zoomDrag) zoomDragEnd(e, false); else finishPending(e, false); });
+
+// ── Zoom to rectangle (magnifier) ─────────────────────────────────────────────
+// With the magnifier on, drag a rectangle over the page (mouse, finger or
+// pencil) and the view zooms so that the rectangle fills the window. A plain
+// tap zooms in one step around that point. The tool switches off after use.
+function setZoomTool(on) {
+  if (on && state.eyedropper) setEyedropper(false);
+  state.zoomTool = on;
+  $('mu-zoom-tool').classList.toggle('btn-active', on);
+  $('mu-stage').classList.toggle('mu-zoomtool', on);
+  if (!on) { state.zoomDrag = null; $('mu-zoom-rect').hidden = true; }
+}
+
+// Pointer position in CSS px relative to the page (stage).
+function stagePoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: Math.min(r.width, Math.max(0, e.clientX - r.left)), y: Math.min(r.height, Math.max(0, e.clientY - r.top)) };
+}
+
+function zoomDragStart(e) {
+  if (!state.plates) return;
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  const p = stagePoint(e);
+  state.zoomDrag = { pointerId: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  drawZoomRect();
+}
+function zoomDragMove(e) {
+  const d = state.zoomDrag;
+  if (d.pointerId !== e.pointerId) return;
+  const p = stagePoint(e);
+  d.x1 = p.x; d.y1 = p.y;
+  drawZoomRect();
+}
+function drawZoomRect() {
+  const d = state.zoomDrag, el = $('mu-zoom-rect');
+  el.hidden = false;
+  Object.assign(el.style, {
+    left: `${Math.min(d.x0, d.x1)}px`, top: `${Math.min(d.y0, d.y1)}px`,
+    width: `${Math.abs(d.x1 - d.x0)}px`, height: `${Math.abs(d.y1 - d.y0)}px`,
+  });
+}
+async function zoomDragEnd(e, apply) {
+  const d = state.zoomDrag;
+  if (!d || d.pointerId !== e.pointerId) return;
+  state.zoomDrag = null;
+  $('mu-zoom-rect').hidden = true;
+  if (!apply) return;
+  // CSS px → PDF points (1 pt = state.zoom CSS px).
+  const z = state.zoom;
+  let x0 = Math.min(d.x0, d.x1) / z, y0 = Math.min(d.y0, d.y1) / z;
+  let w = Math.abs(d.x1 - d.x0) / z, h = Math.abs(d.y1 - d.y0) / z;
+  const area = $('mu-area');
+  let target;
+  if (w * z < 10 || h * z < 10) { // a tap: one step in, around that point
+    target = Math.min(8, z * 2);
+    w = 0; h = 0;
+  } else {
+    target = Math.min(8, (area.clientWidth - 48) / w, (area.clientHeight - 48) / h);
+  }
+  setZoomTool(false);
+  const cx = x0 + w / 2, cy = y0 + h / 2;
+  state.zoom = Math.max(0.1, target);
+  await renderPage();
+  const stage = $('mu-stage');
+  area.scrollTo({
+    left: stage.offsetLeft + cx * state.zoom - area.clientWidth / 2,
+    top: stage.offsetTop + cy * state.zoom - area.clientHeight / 2,
+  });
+}
 
 function sampleToPixel(s) {
   return {
@@ -626,6 +699,7 @@ $('mu-layers-all').addEventListener('click', () =>
 $('mu-layers-none').addEventListener('click', () =>
   setLayers(state.layers.filter((l) => l.visible).map((l) => ({ index: l.index, visible: false }))));
 $('mu-eyedropper').addEventListener('click', () => setEyedropper(!state.eyedropper));
+$('mu-zoom-tool').addEventListener('click', () => setZoomTool(!state.zoomTool));
 $('mu-clear-samples').addEventListener('click', () => {
   state.samples = [];
   state.nextSampleId = 1;
@@ -651,7 +725,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '-') zoomStep(-1);
   else if (e.key === '0') { state._fitPage = null; fitZoom(); }
   else if (e.key === 'd' || e.key === 'D') { if (state.plates) setEyedropper(!state.eyedropper); }
-  else if (e.key === 'Escape') setEyedropper(false);
+  else if (e.key === 'Escape') { setEyedropper(false); setZoomTool(false); }
+  else if (e.key === 'z' || e.key === 'Z') { if (state.plates) setZoomTool(!state.zoomTool); }
   else if (e.key === 'b' || e.key === 'B') { if (state.plates) setShowBoxes(!state.showBoxes); }
   else if (e.key === 'x' || e.key === 'X') compare.toggleView();
   else if (e.key === ' ' && compare.active) { e.preventDefault(); compare.toggleView(); }

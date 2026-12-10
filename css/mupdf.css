@@ -192,3 +192,10 @@
   max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 #mu-side-badge.mu-badge-cmp { border-left-color: #ff922b; }
+
+/* Magnifier (zoom to rectangle) */
+#mu-stage.mu-zoomtool #mu-canvas { touch-action: none; cursor: zoom-in; }
+#mu-zoom-rect {
+  position: absolute; z-index: 3; pointer-events: none;
+  border: 2px dashed var(--accent); background: rgba(77, 171, 247, .15);
+}
