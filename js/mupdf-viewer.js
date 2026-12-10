@@ -654,6 +654,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') setEyedropper(false);
   else if (e.key === 'b' || e.key === 'B') { if (state.plates) setShowBoxes(!state.showBoxes); }
   else if (e.key === 'x' || e.key === 'X') compare.toggleView();
+  else if (e.key === ' ' && compare.active) { e.preventDefault(); compare.toggleView(); }
   else if (e.key === 'n') compare.nextRegion(1);
   else if (e.key === 'N') compare.nextRegion(-1);
 });

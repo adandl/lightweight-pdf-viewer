@@ -160,6 +160,7 @@ export function createCompare(app) {
       cmp.view = 'ref';
       $('mu-compare').hidden = false;
       $('mu-compare-btn').classList.add('btn-active');
+      $('mu-swap-group').hidden = false;
       syncControls();
       await refresh();
     } catch (err) {
@@ -170,6 +171,7 @@ export function createCompare(app) {
   const usable = (f) => f.ifds.filter((d) => !d.reduced && !d.problem);
 
   async function close(redraw = true) {
+    stopBlink();
     if (cmp.kind === 'pdf') { try { await app.call({ type: 'close', doc: 'cmp' }); } catch { /* ignore */ } }
     if (cmp.kind === 'tiff') { try { await tcall({ type: 'close' }); } catch { /* ignore */ } }
     Object.assign(cmp, {
@@ -180,6 +182,8 @@ export function createCompare(app) {
     if (redraw) {
       $('mu-compare').hidden = true;
       $('mu-compare-btn').classList.remove('btn-active');
+      $('mu-swap-group').hidden = true;
+      $('mu-side-badge').hidden = true;
       drawOverlay();
       drawRegions();
       app.redraw();
@@ -570,7 +574,7 @@ export function createCompare(app) {
   function drawOverlay() {
     const canvas = $('mu-diff');
     drawCmpView();
-    if (!cmp.active || !cmp.showDiff || !cmp.result) { canvas.hidden = true; return; }
+    if (!cmp.active || !cmp.showDiff || !cmp.result || blinkTimer) { canvas.hidden = true; return; }
     const { W, H } = cmp.ref;
     canvas.width = W; canvas.height = H;
     canvas.hidden = false;
@@ -758,18 +762,54 @@ export function createCompare(app) {
     setView(cmp.view, false);
   }
 
+  // Short names for the two sides: "PDF" and "TIFF" (or "PDF 2").
+  const sideName = (v) => (v === 'ref' ? 'PDF' : cmp.kind === 'tiff' ? 'TIFF' : 'PDF 2');
+
   function setView(v, redraw = true) {
     cmp.view = v;
     $('mu-cmp-view-ref').classList.toggle('btn-active', v === 'ref');
     $('mu-cmp-view-cmp').classList.toggle('btn-active', v === 'cmp');
+    $('mu-cmp-view-ref').textContent = `Reference ${sideName('ref')}`;
+    $('mu-cmp-view-cmp').textContent = sideName('cmp');
+    $('mu-swap-a').textContent = sideName('ref');
+    $('mu-swap-b').textContent = sideName('cmp');
+    $('mu-swap-a').classList.toggle('mu-on', v === 'ref');
+    $('mu-swap-b').classList.toggle('mu-on', v === 'cmp');
+    const badge = $('mu-side-badge');
+    badge.hidden = !cmp.active;
+    badge.textContent = v === 'ref' ? `${sideName('ref')} · reference` : `${sideName('cmp')} · ${cmp.label}`;
+    badge.classList.toggle('mu-badge-cmp', v === 'cmp');
     if (redraw) drawCmpView();
   }
+
+  // Blink: switch sides automatically; difference marks are hidden meanwhile.
+  let blinkTimer = null;
+  function startBlink() {
+    if (blinkTimer || !cmp.active) return;
+    blinkTimer = setInterval(() => setView(cmp.view === 'ref' ? 'cmp' : 'ref'), 700);
+    $('mu-blink').classList.add('btn-active');
+    $('mu-diff').hidden = true;
+    $('mu-diff-regions').style.display = 'none';
+  }
+  function stopBlink() {
+    if (!blinkTimer) return;
+    clearInterval(blinkTimer);
+    blinkTimer = null;
+    $('mu-blink').classList.remove('btn-active');
+    $('mu-diff-regions').style.display = '';
+    drawOverlay();
+  }
+  function toggle() { stopBlink(); setView(cmp.view === 'ref' ? 'cmp' : 'ref'); }
 
   // ── Events ────────────────────────────────────────────────────────────────
   $('mu-cmp-file-input').addEventListener('change', (e) => { load(e.target.files); e.target.value = ''; });
   $('mu-cmp-close').addEventListener('click', () => close(true));
-  $('mu-cmp-view-ref').addEventListener('click', () => setView('ref'));
-  $('mu-cmp-view-cmp').addEventListener('click', () => setView('cmp'));
+  $('mu-cmp-view-ref').addEventListener('click', () => { stopBlink(); setView('ref'); });
+  $('mu-cmp-view-cmp').addEventListener('click', () => { stopBlink(); setView('cmp'); });
+  $('mu-swap').addEventListener('click', toggle);
+  $('mu-blink').addEventListener('click', () => (blinkTimer ? stopBlink() : startBlink()));
+  // Let Space/X go to the viewer instead of re-pressing the last tapped button.
+  ['mu-swap', 'mu-blink', 'mu-cmp-view-ref', 'mu-cmp-view-cmp'].forEach((id) => $(id).addEventListener('click', (e) => e.currentTarget.blur()));
   $('mu-cmp-diff').addEventListener('change', (e) => { cmp.showDiff = e.target.checked; drawOverlay(); drawRegions(); });
   $('mu-cmp-threshold').addEventListener('input', (e) => {
     cmp.threshold = Number(e.target.value);
@@ -809,7 +849,7 @@ export function createCompare(app) {
     onInksToggled() { if (cmp.active && cmp.ref) recompute(false); },
     // Layer visibility changed: reference content changed.
     onContentChanged() { if (cmp.active) refresh(); },
-    toggleView() { if (cmp.active) setView(cmp.view === 'ref' ? 'cmp' : 'ref'); },
+    toggleView() { if (cmp.active) toggle(); },
     nextRegion(dir) { if (cmp.active) gotoRegion(dir); },
     // Ink values of the comparison file at a point (pt from the page's top-left),
     // in the order of app.state.inks; null where an ink is not mapped.
