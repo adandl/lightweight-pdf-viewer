@@ -114,9 +114,21 @@ async function openFile(file) {
   }
 }
 
+// Device pixels per CSS pixel for the page raster. Normally the screen's ratio,
+// but lowered at high zoom so the raster stays below MAX_RENDER_PX (memory on
+// Retina Macs and iPads): the view is still zoomed, just a little softer.
+const MAX_RENDER_PX = 24e6;
+function renderRatio() {
+  const screen = window.devicePixelRatio || 1;
+  if (!state.bounds || state.renderedPage !== state.page) return screen;
+  const area = (state.bounds[2] - state.bounds[0]) * (state.bounds[3] - state.bounds[1]);
+  const maxScale = Math.sqrt(MAX_RENDER_PX / area);
+  return state.zoom * screen > maxScale ? Math.max(0.2, maxScale / state.zoom) : screen;
+}
+
 async function renderPage() {
   const myId = ++state.renderId;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = renderRatio();
   setStatus(`Rendering page ${state.page}…`);
   enableControls(false);
   try {
@@ -138,6 +150,7 @@ async function renderPage() {
     canvas.style.height = `${r.H / dpr}px`;
     composite();
     state.pxPerPt = state.zoom * dpr;
+    state.dpr = dpr;
     state.boxes = r.boxes;
     state.bounds = r.bounds;
     drawBoxes();
@@ -508,7 +521,7 @@ function renderMarks() {
   const marks = $('mu-marks');
   marks.textContent = '';
   if (!state.plates) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = state.dpr || window.devicePixelRatio || 1;
   for (const s of state.samples) {
     if (s.page !== state.page) continue;
     marks.append(markEl(s.px * state.zoom, s.py * state.zoom, s.id));
@@ -684,7 +697,7 @@ async function fitZoom() {
     state._fitPage = state.page;
   }
   if (!state.plates) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = state.dpr || window.devicePixelRatio || 1;
   const pageW = state.plates.W / dpr / state.zoom;
   const pageH = state.plates.H / dpr / state.zoom;
   const fit = Math.min((area.clientWidth - 48) / pageW, (area.clientHeight - 48) / pageH);
