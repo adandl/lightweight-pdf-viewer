@@ -388,6 +388,12 @@ function finishPending(e, keep) {
   renderMarks();
 }
 canvas.addEventListener('pointerup', (e) => { if (state.zoomDrag) zoomDragEnd(e, true); else finishPending(e, true); });
+// The release can land outside the canvas (or pointer capture can be lost in
+// some browsers): finish the magnifier rectangle wherever the button goes up.
+window.addEventListener('pointerup', (e) => { if (state.zoomDrag) zoomDragEnd(e, true); });
+window.addEventListener('mouseup', (e) => { if (state.zoomDrag) zoomDragEnd(e, true); });
+window.addEventListener('pointermove', (e) => { if (state.zoomDrag && e.target !== canvas) zoomDragMove(e); });
+canvas.addEventListener('dragstart', (e) => e.preventDefault());
 canvas.addEventListener('pointercancel', (e) => { if (state.zoomDrag) zoomDragEnd(e, false); else finishPending(e, false); });
 
 // ── Zoom to rectangle (magnifier) ─────────────────────────────────────────────
@@ -413,12 +419,17 @@ function zoomDragStart(e) {
   e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
   const p = stagePoint(e);
-  state.zoomDrag = { pointerId: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  state.zoomDrag = { pointerId: e.pointerId, pointerType: e.pointerType, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   drawZoomRect();
+}
+// Same pointer? Safari can report a different pointerId for the mouse on
+// release, so for the mouse the pointer type is enough.
+function samePointer(d, e) {
+  return d.pointerId === e.pointerId || (d.pointerType === 'mouse' && (e.pointerType === 'mouse' || e.type === 'mouseup'));
 }
 function zoomDragMove(e) {
   const d = state.zoomDrag;
-  if (d.pointerId !== e.pointerId) return;
+  if (!samePointer(d, e)) return;
   const p = stagePoint(e);
   d.x1 = p.x; d.y1 = p.y;
   drawZoomRect();
@@ -433,8 +444,9 @@ function drawZoomRect() {
 }
 async function zoomDragEnd(e, apply) {
   const d = state.zoomDrag;
-  if (!d || d.pointerId !== e.pointerId) return;
+  if (!d || !samePointer(d, e)) return;
   state.zoomDrag = null;
+  try { canvas.releasePointerCapture(d.pointerId); } catch { /* not captured */ }
   $('mu-zoom-rect').hidden = true;
   if (!apply) return;
   // CSS px → PDF points (1 pt = state.zoom CSS px).
