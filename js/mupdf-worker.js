@@ -4,13 +4,24 @@
 
 import * as mupdf from '../vendor/mupdf/mupdf.js';
 
-let doc = null;
+// Two documents can be open: the reference ('ref', the one shown) and an
+// optional second PDF to compare it with ('cmp').
+const docs = { ref: null, cmp: null };
+let doc = null; // the reference document; layers always apply to it
 
-function open(buffer) {
-  if (doc) { doc.destroy(); doc = null; }
-  doc = mupdf.Document.openDocument(buffer, 'application/pdf');
-  if (!(doc instanceof mupdf.PDFDocument)) throw new Error('Not a PDF file');
-  return { pages: doc.countPages(), layers: listLayers() };
+function open(buffer, key = 'ref') {
+  if (docs[key]) { docs[key].destroy(); docs[key] = null; }
+  const d = mupdf.Document.openDocument(buffer, 'application/pdf');
+  if (!(d instanceof mupdf.PDFDocument)) { d.destroy(); throw new Error('Not a PDF file'); }
+  docs[key] = d;
+  if (key === 'ref') { doc = d; return { pages: d.countPages(), layers: listLayers() }; }
+  return { pages: d.countPages(), layers: [] };
+}
+
+function close(key) {
+  if (docs[key]) { docs[key].destroy(); docs[key] = null; }
+  if (key === 'ref') doc = null;
+  return {};
 }
 
 // Optional content groups. Visibility set here applies to both the View and
@@ -46,9 +57,12 @@ function pageBoxes(page) {
   return boxes;
 }
 
-function render({ page: pageNo, scale, usage, box }) {
+function render({ page: pageNo, scale, usage, box, doc: key = 'ref' }) {
   const t0 = performance.now();
-  const page = doc.loadPage(pageNo - 1);
+  const d = docs[key];
+  if (!d) throw new Error('No document');
+  if (pageNo < 1 || pageNo > d.countPages()) throw new Error(`Page ${pageNo} does not exist`);
+  const page = d.loadPage(pageNo - 1);
   const pix = page.toSeparationsPixmap(mupdf.Matrix.scale(scale, scale), usage, box);
   const W = pix.getWidth(), H = pix.getHeight();
   const n = pix.getNumberOfComponents();
@@ -73,7 +87,9 @@ self.onmessage = (e) => {
   const msg = e.data;
   try {
     if (msg.type === 'open') {
-      self.postMessage({ type: 'opened', id: msg.id, ...open(msg.buffer) });
+      self.postMessage({ type: 'opened', id: msg.id, ...open(msg.buffer, msg.doc) });
+    } else if (msg.type === 'close') {
+      self.postMessage({ type: 'closed', id: msg.id, ...close(msg.doc) });
     } else if (msg.type === 'layers') {
       self.postMessage({ type: 'layers', id: msg.id, ...setLayers(msg.changes) });
     } else if (msg.type === 'render') {

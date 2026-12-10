@@ -3,6 +3,8 @@
 // Unlike the PDF.js viewer nothing is guessed back from RGB pixels: each
 // channel is the real tint of that ink as defined in the PDF.
 
+import { createCompare } from './compare.js';
+
 const $ = (id) => document.getElementById(id);
 
 // Approximate sRGB look of 100 % process inks on coated paper.
@@ -68,6 +70,15 @@ const pct = (v) => `${(v * 100).toFixed(v >= 0.995 || v === 0 ? 0 : 1)} %`;
 const mm = (pt) => (pt * 25.4 / 72).toFixed(1);
 const css = (rgb) => `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`;
 
+const compare = createCompare({
+  call, state, setStatus, pct, css,
+  redraw: () => buildSepsPanel(),
+  refreshProbe: () => {
+    const p = state.lastProbe;
+    if (p && state.plates && p.x < state.plates.W && p.y < state.plates.H) showProbe(readAt(p.x, p.y), p);
+  },
+});
+
 function enableControls(on) {
   ['mu-prev', 'mu-next', 'mu-zoom-in', 'mu-zoom-out', 'mu-fit', 'mu-eyedropper', 'mu-boxes']
     .forEach((id) => { $(id).disabled = !on; });
@@ -85,6 +96,7 @@ async function openFile(file) {
     const buffer = await file.arrayBuffer();
     const r = await call({ type: 'open', buffer }, [buffer]);
     state.fileName = file.name;
+    state.fileId = (state.fileId || 0) + 1;
     state.pages = r.pages;
     state.page = 1;
     state.inks = [];
@@ -112,6 +124,9 @@ async function renderPage() {
       type: 'render', page: state.page, scale: state.zoom * dpr, usage: state.usage, box: 'CropBox',
     });
     if (myId !== state.renderId) return; // a newer render was requested meanwhile
+    const pageChanged = state.renderedPage !== state.page || state.renderedFile !== state.fileId;
+    state.renderedPage = state.page;
+    state.renderedFile = state.fileId;
     state.plates = { W: r.W, H: r.H, n: r.n, data: r.data };
     mergeInks(r.seps);
     computeCoverage();
@@ -136,6 +151,7 @@ async function renderPage() {
     const size = `${mm(fmt[2] - fmt[0])} × ${mm(fmt[3] - fmt[1])} mm${r.boxes.TrimBox ? ' trim' : ''}`;
     setStatus(`${state.fileName} · ${size} · ${4 + spots} inks (${spots} spot) · ` +
       `${r.overprint ? 'overprint used' : 'no overprint'} · ${r.ms} ms`);
+    compare.onPageRendered(pageChanged);
   } catch (err) {
     if (myId === state.renderId) setStatus(`Render error: ${err.message}`);
   } finally {
@@ -203,7 +219,7 @@ function buildSepsPanel() {
     cb.type = 'checkbox';
     cb.checked = ink.enabled;
     cb.title = `Show or hide ${ink.name}`;
-    cb.addEventListener('change', () => { ink.enabled = cb.checked; composite(); });
+    cb.addEventListener('change', () => { ink.enabled = cb.checked; composite(); compare.onInksToggled(); });
     const sw = document.createElement('span');
     sw.className = 'mu-swatch';
     sw.style.background = css(ink.rgb);
@@ -225,6 +241,7 @@ function setAll(on) {
   state.inks.forEach((i) => { i.enabled = on; });
   buildSepsPanel();
   composite();
+  compare.onInksToggled();
 }
 
 function solo(ink) {
@@ -233,6 +250,7 @@ function solo(ink) {
   state.inks.forEach((i) => { i.enabled = i === ink; });
   buildSepsPanel();
   composite();
+  compare.onInksToggled();
 }
 
 // ── Densitometer & eyedropper ─────────────────────────────────────────────────
@@ -265,11 +283,13 @@ function readAt(x, y) {
   return { values, tac, rgb: [r, g, b] };
 }
 
-function inkRows(values, container, withBars) {
+function inkRows(values, container, withBars, other = null) {
   let any = false;
+  const thr = other ? compare.threshold() : 0;
   state.inks.forEach((ink, c) => {
     const t = values[c];
-    if (!t) return;
+    const o = other ? other[c] : null;
+    if (!t && !o) return;
     any = true;
     const row = document.createElement(withBars ? 'div' : 'li');
     if (withBars) row.className = 'mu-sv';
@@ -283,6 +303,12 @@ function inkRows(values, container, withBars) {
     const val = document.createElement('span');
     val.className = 'mu-val';
     val.textContent = pct(t);
+    if (o != null) {
+      // Reference value / comparison value, red when above the threshold.
+      val.textContent = `${pct(t)} / ${pct(o)}`;
+      val.title = 'Reference / comparison';
+      if (Math.abs(o - t) > thr) val.classList.add('mu-diff-val');
+    }
     if (withBars) {
       const bar = document.createElement('div');
       bar.className = 'mu-bar';
@@ -299,10 +325,12 @@ function inkRows(values, container, withBars) {
   return any;
 }
 
-function showProbe(reading) {
+function showProbe(reading, p) {
   const list = $('mu-probe');
   list.textContent = '';
-  if (!inkRows(reading.values, list, false)) {
+  if (p) state.lastProbe = p;
+  const other = p && compare.active ? compare.valuesAt((p.x + 0.5) / state.pxPerPt, (p.y + 0.5) / state.pxPerPt) : null;
+  if (!inkRows(reading.values, list, false, other)) {
     const li = document.createElement('li');
     li.className = 'mu-hint';
     li.textContent = 'No ink (paper white).';
@@ -326,10 +354,10 @@ function setEyedropper(on) {
 canvas.addEventListener('pointermove', (e) => {
   const p = eventToPixel(e);
   if (!p) return;
-  if (e.pointerType === 'mouse' && !state.pending) { showProbe(readAt(p.x, p.y)); return; }
+  if (e.pointerType === 'mouse' && !state.pending) { showProbe(readAt(p.x, p.y), p); return; }
   if (state.pending && state.pending.pointerId === e.pointerId) {
     state.pending.x = p.x; state.pending.y = p.y;
-    showProbe(readAt(p.x, p.y));
+    showProbe(readAt(p.x, p.y), p);
     renderMarks();
   }
 });
@@ -340,7 +368,7 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
   state.pending = { pointerId: e.pointerId, x: p.x, y: p.y };
-  showProbe(readAt(p.x, p.y));
+  showProbe(readAt(p.x, p.y), p);
   renderMarks();
 });
 function finishPending(e, keep) {
@@ -507,6 +535,7 @@ async function setLayers(changes) {
     state.layers = r.layers;
     buildLayersPanel();
     await renderPage();
+    compare.onContentChanged();
   } catch (err) {
     setStatus(`Layer error: ${err.message}`);
   }
@@ -615,7 +644,7 @@ area.addEventListener('drop', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (!state.pages || e.target.tagName === 'INPUT') return;
+  if (!state.pages || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (e.key === 'ArrowLeft' || e.key === 'PageUp') goto(state.page - 1);
   else if (e.key === 'ArrowRight' || e.key === 'PageDown') goto(state.page + 1);
   else if (e.key === '+' || e.key === '=') zoomStep(1);
@@ -624,6 +653,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'd' || e.key === 'D') { if (state.plates) setEyedropper(!state.eyedropper); }
   else if (e.key === 'Escape') setEyedropper(false);
   else if (e.key === 'b' || e.key === 'B') { if (state.plates) setShowBoxes(!state.showBoxes); }
+  else if (e.key === 'x' || e.key === 'X') compare.toggleView();
+  else if (e.key === 'n') compare.nextRegion(1);
+  else if (e.key === 'N') compare.nextRegion(-1);
 });
 
 // Allow ?file=samples/xyz.pdf for quick testing from the same origin.

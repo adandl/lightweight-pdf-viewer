@@ -8,6 +8,24 @@ Client-side prepress PDF viewer. Everything runs in the browser; PDFs are never 
   Use it whenever spot colours (Separation / DeviceN) matter. PDF.js converts spot colours to
   their alternate colour space while parsing, so it cannot show real spot plates.
 
+### Compare (in `mupdf.html`)
+
+“Compare…” loads a second PDF or TIFF separations from a RIP and compares them plate by plate
+with the open (reference) PDF:
+
+- TIFF input: one 1-bit or grayscale file per separation (several can be picked at once),
+  multi-page TIFFs (pages = separations or document pages) and CMYK / multichannel TIFFs
+  (ink names from the `InkNames` tag). Compressions: none, CCITT G3/G4, LZW, Deflate, PackBits;
+  strips or tiles, BigTIFF. Files are read strip by strip, so 2400 dpi plates do not have to fit
+  into memory. Halftone dots are averaged back into tint values.
+- Threshold (tone value difference), smoothing, “ignore thin lines” (sub-pixel edge shifts),
+  analysis resolution, real size or fit-to-page, offset in mm.
+- Plate mapping by name (e.g. `Job_Cyan.tif` → Cyan, `Job_PANTONE 185 C.tif` → PANTONE 185 C),
+  editable per plate; hidden plates and plates set to “don’t compare” are excluded.
+- Differences are marked (red: more ink in the reference, blue: more ink in the comparison),
+  grouped into areas you can step through (‹ ›, keys N / Shift+N); “Reference / Comparison”
+  (key X) switches the view; the densitometer shows both values.
+
 Both pages need to be served over HTTP (for example GitHub Pages or
 `python3 -m http.server`), not opened via `file://`. Local test files can go into
 `samples/` (ignored by git) and be opened with `mupdf.html?file=samples/<name>.pdf`.
