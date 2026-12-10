@@ -15,7 +15,8 @@ const PROCESS = [
   { name: 'Black',   rgb: [35 / 255, 31 / 255, 32 / 255] },
 ];
 const TAC_LIMIT = 300;
-const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
+const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+const MAX_ZOOM = 64;
 
 const state = {
   fileName: '',
@@ -71,7 +72,7 @@ const mm = (pt) => (pt * 25.4 / 72).toFixed(1);
 const css = (rgb) => `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`;
 
 const compare = createCompare({
-  call, state, setStatus, pct, css,
+  call, state, setStatus, pct, css, visibleRect: (m) => visibleRect(m),
   redraw: () => buildSepsPanel(),
   refreshProbe: () => {
     const p = state.lastProbe;
@@ -114,16 +115,17 @@ async function openFile(file) {
   }
 }
 
-// Device pixels per CSS pixel for the page raster. Normally the screen's ratio,
-// but lowered at high zoom so the raster stays below MAX_RENDER_PX (memory on
-// Retina Macs and iPads): the view is still zoomed, just a little softer.
+// Device pixels per CSS pixel for the whole-page raster. Normally the screen's
+// ratio, but lowered at high zoom so the raster stays below MAX_RENDER_PX
+// (memory on Retina Macs and iPads). The visible part is then rendered again
+// at full sharpness as a "detail" raster (see renderDetail).
 const MAX_RENDER_PX = 24e6;
 function renderRatio() {
   const screen = window.devicePixelRatio || 1;
   if (!state.bounds || state.renderedPage !== state.page) return screen;
   const area = (state.bounds[2] - state.bounds[0]) * (state.bounds[3] - state.bounds[1]);
   const maxScale = Math.sqrt(MAX_RENDER_PX / area);
-  return state.zoom * screen > maxScale ? Math.max(0.2, maxScale / state.zoom) : screen;
+  return state.zoom * screen > maxScale ? maxScale / state.zoom : screen;
 }
 
 async function renderPage() {
@@ -148,6 +150,8 @@ async function renderPage() {
     canvas.height = r.H;
     canvas.style.width = `${r.W / dpr}px`;
     canvas.style.height = `${r.H / dpr}px`;
+    state.detail = null;
+    $('mu-detail').hidden = true;
     composite();
     state.pxPerPt = state.zoom * dpr;
     state.dpr = dpr;
@@ -165,6 +169,7 @@ async function renderPage() {
     setStatus(`${state.fileName} · ${size} · ${4 + spots} inks (${spots} spot) · ` +
       `${r.overprint ? 'overprint used' : 'no overprint'} · ${r.ms} ms`);
     compare.onPageRendered(pageChanged);
+    scheduleDetail();
   } catch (err) {
     if (myId === state.renderId) setStatus(`Render error: ${err.message}`);
   } finally {
@@ -194,7 +199,12 @@ function computeCoverage() {
 // 1 − tint · (1 − inkColour), and inks multiply where they overlap.
 function composite() {
   if (!state.plates) return;
-  const { W, H, n, data } = state.plates;
+  compositeInto(state.plates, ctx2d);
+  if (state.detail) compositeInto(state.detail.plates, $('mu-detail').getContext('2d'));
+}
+
+function compositeInto(plates, ctx) {
+  const { W, H, n, data } = plates;
   const active = [];
   state.inks.forEach((ink, c) => {
     if (!ink.enabled) return;
@@ -207,7 +217,7 @@ function composite() {
     active.push([c, lut]);
   });
 
-  const img = ctx2d.createImageData(W, H);
+  const img = ctx.createImageData(W, H);
   const out = img.data;
   for (let p = 0, s = 0; p < out.length; p += 4, s += n) {
     let r = 1, g = 1, b = 1;
@@ -219,8 +229,53 @@ function composite() {
     }
     out[p] = r * 255; out[p + 1] = g * 255; out[p + 2] = b * 255; out[p + 3] = 255;
   }
-  ctx2d.putImageData(img, 0, 0);
+  ctx.putImageData(img, 0, 0);
 }
+
+// ── Detail raster at high zoom ────────────────────────────────────────────────
+// Part of the page that is visible, in points from the page's top-left.
+function visibleRect(margin = 0.15) {
+  if (!state.bounds) return null;
+  const area = $('mu-area'), stage = $('mu-stage'), z = state.zoom;
+  const pw = state.bounds[2] - state.bounds[0], ph = state.bounds[3] - state.bounds[1];
+  const vw = area.clientWidth / z, vh = area.clientHeight / z;
+  const x0 = (area.scrollLeft - stage.offsetLeft) / z - vw * margin;
+  const y0 = (area.scrollTop - stage.offsetTop) / z - vh * margin;
+  const r = [Math.max(0, x0), Math.max(0, y0), Math.min(pw, x0 + vw * (1 + 2 * margin)), Math.min(ph, y0 + vh * (1 + 2 * margin))];
+  return r[2] > r[0] && r[3] > r[1] ? r : null;
+}
+
+let detailTimer = null;
+function scheduleDetail() {
+  clearTimeout(detailTimer);
+  detailTimer = setTimeout(() => { renderDetail(); compare.onViewChanged(); }, 150);
+}
+
+async function renderDetail() {
+  const screen = window.devicePixelRatio || 1;
+  const el = $('mu-detail');
+  if (!state.plates || !state.dpr || state.dpr >= screen * 0.99) { state.detail = null; el.hidden = true; return; }
+  const clip = visibleRect();
+  if (!clip) return;
+  const zoom = state.zoom, page = state.page, renderId = state.renderId;
+  const scale = zoom * screen;
+  try {
+    const r = await call({ type: 'render', page, scale, usage: state.usage, box: 'CropBox', clip });
+    if (renderId !== state.renderId || zoom !== state.zoom || page !== state.page) return;
+    state.detail = { plates: { W: r.W, H: r.H, n: r.n, data: r.data }, origin: r.origin, scale };
+    el.width = r.W; el.height = r.H;
+    Object.assign(el.style, {
+      left: `${r.origin[0] * zoom}px`, top: `${r.origin[1] * zoom}px`,
+      width: `${r.W / screen}px`, height: `${r.H / screen}px`,
+    });
+    compositeInto(state.detail.plates, el.getContext('2d'));
+    el.hidden = false;
+  } catch (err) {
+    setStatus(`Detail render error: ${err.message}`);
+  }
+}
+$('mu-area').addEventListener('scroll', () => { if (state.plates) scheduleDetail(); }, { passive: true });
+window.addEventListener('resize', () => { if (state.plates) scheduleDetail(); });
 
 // ── Separations panel ─────────────────────────────────────────────────────────
 function buildSepsPanel() {
@@ -430,6 +485,14 @@ function stagePoint(e) {
 function zoomDragStart(e) {
   if (!state.plates) return;
   e.preventDefault();
+  // Ctrl / Option (Alt) / right click: zoom out one step, like "−".
+  if (e.ctrlKey || e.altKey || e.button === 2) {
+    const p = stagePoint(e);
+    const z = state.zoom;
+    const next = [...ZOOMS].reverse().find((v) => v < z - 1e-3);
+    if (next) zoomAt(next, p.x / z, p.y / z);
+    return;
+  }
   canvas.setPointerCapture(e.pointerId);
   const p = stagePoint(e);
   state.zoomDrag = { pointerId: e.pointerId, pointerType: e.pointerType, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
@@ -469,21 +532,33 @@ async function zoomDragEnd(e, apply) {
   const area = $('mu-area');
   let target;
   if (w * z < 10 || h * z < 10) { // a tap: one step in, around that point
-    target = Math.min(8, z * 2);
+    target = Math.min(MAX_ZOOM, z * 2);
     w = 0; h = 0;
   } else {
-    target = Math.min(8, (area.clientWidth - 48) / w, (area.clientHeight - 48) / h);
+    target = Math.min(MAX_ZOOM, (area.clientWidth - 48) / w, (area.clientHeight - 48) / h);
   }
-  setZoomTool(false);
-  const cx = x0 + w / 2, cy = y0 + h / 2;
-  state.zoom = Math.max(0.1, target);
+  // With a mouse the tool stays on (Esc or the button turns it off); with a
+  // finger it switches off, so the page can be scrolled again.
+  if (d.pointerType !== 'mouse') setZoomTool(false);
+  await zoomAt(Math.max(0.1, target), x0 + w / 2, y0 + h / 2);
+}
+
+// Zooms to `z` and centres the point (cx, cy) (pt from the page's top-left).
+async function zoomAt(z, cx, cy) {
+  const area = $('mu-area'), stage = $('mu-stage');
+  state.zoom = Math.min(MAX_ZOOM, Math.max(0.1, z));
   await renderPage();
-  const stage = $('mu-stage');
   area.scrollTo({
     left: stage.offsetLeft + cx * state.zoom - area.clientWidth / 2,
     top: stage.offsetTop + cy * state.zoom - area.clientHeight / 2,
   });
 }
+// Mac: Ctrl+click would open the context menu; with the magnifier it zooms out.
+canvas.addEventListener('contextmenu', (e) => { if (state.zoomTool) e.preventDefault(); });
+// Show a zoom-out cursor while Ctrl or Option is held.
+const zoomOutCursor = (e) => $('mu-stage').classList.toggle('mu-zoomout', e.ctrlKey || e.altKey);
+window.addEventListener('keydown', zoomOutCursor);
+window.addEventListener('keyup', zoomOutCursor);
 
 function sampleToPixel(s) {
   return {
@@ -680,7 +755,7 @@ function setShowBoxes(on) {
 
 // ── Zoom & navigation ─────────────────────────────────────────────────────────
 function setZoom(z) {
-  state.zoom = Math.min(8, Math.max(0.1, z));
+  state.zoom = Math.min(MAX_ZOOM, Math.max(0.1, z));
   renderPage();
 }
 function zoomStep(dir) {

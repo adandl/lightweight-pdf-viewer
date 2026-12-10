@@ -184,6 +184,8 @@ export function createCompare(app) {
       $('mu-compare-btn').classList.remove('btn-active');
       $('mu-swap-group').hidden = true;
       $('mu-side-badge').hidden = true;
+      $('mu-cmp-detail').hidden = true;
+      cmp._detail = null; cmp._detailKey = null;
       drawOverlay();
       drawRegions();
       app.redraw();
@@ -236,7 +238,7 @@ export function createCompare(app) {
         const data = new Uint8Array(r.W * r.H);
         for (let i = 0, p = c; i < data.length; i++, p += r.n) data[i] = r.data[p];
         // px per pt is exactly s; ptW/ptH are the box size so centring is exact.
-        return { key: `pdf:${name}`, name, W: r.W, H: r.H, ptW, ptH, rx: s, ry: s, data, rgb: rgbs[c] };
+        return { key: `pdf:${name}`, name, W: r.W, H: r.H, ptW, ptH, rx: s, ry: s, data, rgb: rgbs[c], ch: c };
       });
     }
     // TIFF: which IFDs belong to this page?
@@ -270,7 +272,10 @@ export function createCompare(app) {
           name = ch.name || baseName(f.name) + (count > 1 && !d.pageName ? ` #${j + 1}` : '');
         }
         const keyId = cmp.pagesAre === 'pages' ? `tif:${fi}:${c}` : `tif:${fi}:${d.index}:${c}`;
-        out.push({ key: keyId, name, W: it.W, H: it.H, ptW, ptH, data: it.planes[c], rgb: null, bits: d.bps, dpi: d.xdpi });
+        out.push({
+          key: keyId, name, W: it.W, H: it.H, ptW, ptH, data: it.planes[c], rgb: null, bits: d.bps, dpi: d.xdpi,
+          fi, ifd: d.index, ch: c, nativeW: d.width, nativeH: d.height,
+        });
       });
       if (it.warnings?.length) cmp.note = `${f.name}: ${it.warnings.join(', ')}`;
     });
@@ -320,9 +325,7 @@ export function createCompare(app) {
     const { W, H, s, wPt, hPt } = cmp.ref;
     const refW = wPt, refH = hPt; // real page size; the raster is rounded up to whole pixels
     for (const ch of cmp.chans) {
-      const k = cmp.fit === 'page' ? Math.min(refW / ch.ptW, refH / ch.ptH) : 1;
-      const ox = (refW - ch.ptW * k) / 2 + mm2pt(cmp.offX);
-      const oy = (refH - ch.ptH * k) / 2 + mm2pt(cmp.offY);
+      const { k, ox, oy } = placement(ch);
       const rx = ch.rx || ch.W / ch.ptW, ry = ch.ry || ch.H / ch.ptH; // channel px per pt
       const xmap = new Int32Array(W), ymap = new Int32Array(H);
       for (let x = 0; x < W; x++) {
@@ -342,6 +345,148 @@ export function createCompare(app) {
       }
       cmp.aligned.set(ch.key, out);
     }
+  }
+
+  // Where a comparison channel sits on the reference page: reference pt =
+  // ox + k · channel pt (k ≠ 1 only with "fit to page").
+  function placement(ch) {
+    const refW = cmp.ref.wPt, refH = cmp.ref.hPt;
+    const k = cmp.fit === 'page' ? Math.min(refW / ch.ptW, refH / ch.ptH) : 1;
+    return {
+      k,
+      ox: (refW - ch.ptW * k) / 2 + mm2pt(cmp.offX),
+      oy: (refH - ch.ptH * k) / 2 + mm2pt(cmp.offY),
+    };
+  }
+
+  // ── Detail at high zoom ───────────────────────────────────────────────────
+  // When the comparison file is shown zoomed in further than the analysis
+  // raster allows, the visible part is decoded again at up to full resolution
+  // (TIFF: single halftone dots, drawn as sharp pixels).
+  let detailToken = 0;
+  async function updateDetail() {
+    const el = $('mu-cmp-detail');
+    const token = ++detailToken;
+    const screen = window.devicePixelRatio || 1;
+    const zoom = app.state.zoom;
+    const S = zoom * screen; // device px per reference pt
+    if (!cmp.active || cmp.view !== 'cmp' || !cmp.ref || S <= cmp.ref.s * 1.3) { el.hidden = true; return; }
+    const V = app.visibleRect(0.05);
+    if (!V) { el.hidden = true; return; }
+    const key = JSON.stringify([V, zoom, cmp.offX, cmp.offY, cmp.fit, cmp.invert, cmp.pagesAre, app.state.page, cmp.label]);
+    if (cmp._detailKey === key && cmp._detail) { paintDetail(); return; }
+    const visible = cmp.chans.filter(chanVisible);
+    const planes = new Map(); // key → { data, W, H, start: [x, y] channel pt, q: px per channel pt }
+    try {
+      if (cmp.kind === 'pdf' && visible.length) {
+        const { k, ox, oy } = placement(visible[0]);
+        const ch0 = visible[0];
+        const clip = [Math.max(0, (V[0] - ox) / k), Math.max(0, (V[1] - oy) / k), Math.min(ch0.ptW, (V[2] - ox) / k), Math.min(ch0.ptH, (V[3] - oy) / k)];
+        if (clip[2] > clip[0] && clip[3] > clip[1]) {
+          const q = Math.min(S * k, 64);
+          const r = await app.call({ type: 'render', doc: 'cmp', page: app.state.page, scale: q, usage: 'View', box: 'CropBox', clip });
+          if (token !== detailToken) return;
+          for (const ch of visible) {
+            const data = new Uint8Array(r.W * r.H);
+            for (let i = 0, p = ch.ch; i < data.length; i++, p += r.n) data[i] = r.data[p];
+            planes.set(ch.key, { data, W: r.W, H: r.H, start: r.origin, q });
+          }
+        }
+      } else if (cmp.kind === 'tiff') {
+        // One request per TIFF image; all channels of an image share its placement.
+        const groups = new Map();
+        for (const ch of visible) {
+          const g = `${ch.fi}:${ch.ifd}`;
+          if (!groups.has(g)) groups.set(g, []);
+          groups.get(g).push(ch);
+        }
+        const items = [], meta = [];
+        for (const chs of groups.values()) {
+          const ch = chs[0];
+          const { k, ox, oy } = placement(ch);
+          const rxN = ch.nativeW / ch.ptW, ryN = ch.nativeH / ch.ptH;
+          const sx0 = Math.max(0, Math.floor((V[0] - ox) / k * rxN)), sy0 = Math.max(0, Math.floor((V[1] - oy) / k * ryN));
+          const sx1 = Math.min(ch.nativeW, Math.ceil((V[2] - ox) / k * rxN)), sy1 = Math.min(ch.nativeH, Math.ceil((V[3] - oy) / k * ryN));
+          if (sx1 <= sx0 || sy1 <= sy0) continue;
+          let f = Math.min(1, (S * k) / rxN); // never more pixels than the TIFF has
+          const cap = Math.sqrt(16e6 / ((sx1 - sx0) * (sy1 - sy0)));
+          if (f > cap) f = cap;
+          const outW = Math.max(1, Math.round((sx1 - sx0) * f)), outH = Math.max(1, Math.round((sy1 - sy0) * f));
+          items.push({ file: ch.fi, ifd: ch.ifd, outW, outH, invert: cmp.invert, region: [sx0, sy0, sx1, sy1] });
+          meta.push({ chs, sx0, sy0, rxN, ryN, qx: outW / (sx1 - sx0) * rxN, qy: outH / (sy1 - sy0) * ryN });
+        }
+        if (items.length) {
+          app.setStatus('Loading TIFF detail…');
+          const r = await tcall({ type: 'decode', items });
+          if (token !== detailToken) return;
+          r.items.forEach((it, i) => {
+            const m = meta[i];
+            for (const ch of m.chs) {
+              planes.set(ch.key, { data: it.planes[ch.ch], W: it.W, H: it.H, start: [m.sx0 / m.rxN, m.sy0 / m.ryN], q: m.qx, qy: m.qy });
+            }
+          });
+          app.setStatus(statusText());
+        }
+      }
+    } catch (err) {
+      if (token === detailToken) app.setStatus(`Detail error: ${err.message}`);
+      return;
+    }
+    cmp._detailKey = key;
+    cmp._detail = { V, S, zoom, planes };
+    paintDetail();
+  }
+
+  function paintDetail() {
+    const el = $('mu-cmp-detail');
+    const det = cmp._detail;
+    if (!det || cmp.view !== 'cmp') { el.hidden = true; return; }
+    const { V, S, zoom, planes } = det;
+    const DW = Math.max(1, Math.ceil((V[2] - V[0]) * S)), DH = Math.max(1, Math.ceil((V[3] - V[1]) * S));
+    const N = DW * DH;
+    const r = new Float32Array(N).fill(1), g = new Float32Array(N).fill(1), b = new Float32Array(N).fill(1);
+    for (const ch of cmp.chans) {
+      const pl = planes.get(ch.key);
+      if (!pl || !chanVisible(ch)) continue;
+      const { k, ox, oy } = placement(ch);
+      const qy = pl.qy || pl.q;
+      const xmap = new Int32Array(DW), ymap = new Int32Array(DH);
+      for (let x = 0; x < DW; x++) {
+        const px = Math.floor((((V[0] + (x + 0.5) / S) - ox) / k - pl.start[0]) * pl.q);
+        xmap[x] = px >= 0 && px < pl.W ? px : -1;
+      }
+      for (let y = 0; y < DH; y++) {
+        const py = Math.floor((((V[1] + (y + 0.5) / S) - oy) / k - pl.start[1]) * qy);
+        ymap[y] = py >= 0 && py < pl.H ? py * pl.W : -1;
+      }
+      const rgb = chanColour(ch);
+      const kr = 1 - rgb[0], kg = 1 - rgb[1], kb = 1 - rgb[2];
+      const data = pl.data;
+      for (let y = 0; y < DH; y++) {
+        const row = ymap[y];
+        if (row < 0) continue;
+        const o = y * DW;
+        for (let x = 0; x < DW; x++) {
+          const px = xmap[x];
+          if (px < 0) continue;
+          const t = data[row + px];
+          if (!t) continue;
+          const f = t / 255, i = o + x;
+          r[i] *= 1 - f * kr; g[i] *= 1 - f * kg; b[i] *= 1 - f * kb;
+        }
+      }
+    }
+    el.width = DW; el.height = DH;
+    const ctx = el.getContext('2d');
+    const img = ctx.createImageData(DW, DH);
+    const out = img.data;
+    for (let i = 0, p = 0; i < N; i++, p += 4) { out[p] = r[i] * 255; out[p + 1] = g[i] * 255; out[p + 2] = b[i] * 255; out[p + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    const screen = window.devicePixelRatio || 1;
+    Object.assign(el.style, {
+      left: `${V[0] * zoom}px`, top: `${V[1] * zoom}px`, width: `${DW / screen}px`, height: `${DH / screen}px`,
+    });
+    el.hidden = false;
   }
 
   // ── Smoothing ─────────────────────────────────────────────────────────────
@@ -745,6 +890,7 @@ export function createCompare(app) {
     drawOverlay();
     drawRegions();
     app.setStatus(statusText());
+    if (cmp.view === 'cmp') updateDetail();
   }
 
   function syncControls() {
@@ -779,7 +925,7 @@ export function createCompare(app) {
     badge.hidden = !cmp.active;
     badge.textContent = v === 'ref' ? `${sideName('ref')} · reference` : `${sideName('cmp')} · ${cmp.label}`;
     badge.classList.toggle('mu-badge-cmp', v === 'cmp');
-    if (redraw) drawCmpView();
+    if (redraw) { drawCmpView(); if (v === 'cmp') updateDetail(); else $('mu-cmp-detail').hidden = true; }
   }
 
   // Blink: switch sides automatically; difference marks are hidden meanwhile.
@@ -842,11 +988,15 @@ export function createCompare(app) {
     get active() { return cmp.active; },
     // Reference page/zoom changed.
     onPageRendered(pageChanged) {
+      $('mu-cmp-detail').hidden = true;
+      cmp._detail = null; cmp._detailKey = null;
       if (!cmp.active) return;
       if (pageChanged || !cmp.ref) { cmp.regionIdx = -1; refresh(); } else drawRegions();
     },
     // Plate visibility changed in the separations panel.
-    onInksToggled() { if (cmp.active && cmp.ref) recompute(false); },
+    onInksToggled() { if (cmp.active && cmp.ref) { recompute(false); if (cmp.view === 'cmp') updateDetail(); } },
+    // Scrolled or zoomed: refresh the sharp detail of the comparison file.
+    onViewChanged() { if (cmp.active) updateDetail(); },
     // Layer visibility changed: reference content changed.
     onContentChanged() { if (cmp.active) refresh(); },
     toggleView() { if (cmp.active) toggle(); },

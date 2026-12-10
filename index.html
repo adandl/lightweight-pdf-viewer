@@ -29,7 +29,7 @@
         <span id="mu-zoom">100%</span>
         <button class="btn" id="mu-zoom-in" disabled title="Zoom in (+)">+</button>
         <button class="btn" id="mu-fit" disabled title="Fit page">Fit</button>
-        <button class="btn" id="mu-zoom-tool" disabled title="Magnifier: drag a rectangle to zoom into it, tap to zoom in (Z)" aria-label="Zoom to rectangle">
+        <button class="btn" id="mu-zoom-tool" disabled title="Magnifier (Z): drag a rectangle to zoom into it, click to zoom in; Ctrl/Option+click zooms out" aria-label="Zoom to rectangle">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 6.5h4M6.5 4.5v4" stroke="currentColor" stroke-width="1.3"/></svg>
         </button>
       </div>
@@ -169,7 +169,9 @@
         </div>
         <div id="mu-stage" hidden>
           <canvas id="mu-canvas"></canvas>
+          <canvas id="mu-detail" class="mu-detail" hidden></canvas>
           <canvas id="mu-cmp-canvas" class="mu-overlay mu-raster" hidden></canvas>
+          <canvas id="mu-cmp-detail" class="mu-detail mu-raster" hidden></canvas>
           <canvas id="mu-diff" class="mu-overlay mu-raster" hidden></canvas>
           <svg id="mu-diff-regions" class="mu-overlay" aria-hidden="true"></svg>
           <svg id="mu-boxes-overlay" class="mu-overlay" aria-hidden="true"></svg>

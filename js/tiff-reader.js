@@ -496,7 +496,7 @@ function undoPredictor(buf, rows, bpl, spp, bytesPerSample, le) {
   }
 }
 
-async function decompress(d, src, tileW, tileRows, samplesInChunk) {
+async function decompress(d, src, tileW, tileRows, samplesInChunk, ccittRows = tileRows) {
   const bpl = d.bps === 1 ? (tileW + 7) >> 3 : tileW * samplesInChunk * (d.bps >> 3);
   const outLen = bpl * tileRows;
   let out;
@@ -504,7 +504,8 @@ async function decompress(d, src, tileW, tileRows, samplesInChunk) {
   switch (d.compression) {
     case 1: out = new Uint8Array(outLen); out.set(src.subarray(0, outLen)); break;
     case 2: case 3: case 4: {
-      const r = decodeCcitt(src, tileW, tileRows, d.compression, d.t4options, d.fillOrder);
+      // CCITT rows depend on the previous ones, but decoding can stop early.
+      const r = decodeCcitt(src, tileW, Math.min(tileRows, ccittRows), d.compression, d.t4options, d.fillOrder);
       out = r.data;
       if (r.error) warning = 'CCITT data could not be fully decoded';
       break;
@@ -523,9 +524,18 @@ async function decompress(d, src, tileW, tileRows, samplesInChunk) {
 
 // Decodes one IFD into ink planes (one per channel) of size outW × outH.
 // Ink value: 0 = no ink, 255 = full ink. `onProgress(fraction)` is optional.
-export async function decodeIfd(file, d, outW, outH, { invert = false, onProgress } = {}) {
+// `region` [x0, y0, x1, y1] (image pixels) decodes only that part; the
+// planes then cover the region (used to show single dots at high zoom).
+export async function decodeIfd(file, d, outW, outH, { invert = false, onProgress, region = null } = {}) {
   if (d.problem) throw new Error(d.problem);
   const W = d.width, H = d.height;
+  const [rx0, ry0, rx1, ry1] = region
+    ? [Math.max(0, Math.floor(region[0])), Math.max(0, Math.floor(region[1])), Math.min(W, Math.ceil(region[2])), Math.min(H, Math.ceil(region[3]))]
+    : [0, 0, W, H];
+  if (rx1 <= rx0 || ry1 <= ry0) throw new Error('Empty region');
+  const rw = rx1 - rx0, rh = ry1 - ry0;
+  const shift = rx0 & 7, byte0 = rx0 >> 3;
+  const tmpRow = d.bps === 1 && shift ? new Uint8Array(((rw + 7) >> 3) + 1) : null;
   const tilesX = Math.ceil(W / d.tileW), tilesY = Math.ceil(H / d.tileH);
   const tilesPerPlane = tilesX * tilesY;
   const planesInFile = d.planar === 2 && d.spp > 1 ? d.spp : 1;
@@ -550,9 +560,10 @@ export async function decodeIfd(file, d, outW, outH, { invert = false, onProgres
       sampleList.push(planesInFile > 1 ? 0 : c.sample);
     });
     if (!chanIdx.length) continue;
-    const ds = new Downsampler(W, H, outW, outH, chanIdx.length);
+    const ds = new Downsampler(rw, rh, outW, outH, chanIdx.length);
     const luts = chanIdx.map(() => lut);
-    for (let ty = 0; ty < tilesY; ty++) {
+    const ty0 = Math.floor(ry0 / d.tileH), ty1 = Math.ceil(ry1 / d.tileH);
+    for (let ty = ty0; ty < ty1; ty++) {
       const rows = Math.min(d.tileH, H - ty * d.tileH);
       const band = tilesX === 1 ? null : new Uint8Array(bandBpl * rows);
       let single = null;
@@ -565,7 +576,7 @@ export async function decodeIfd(file, d, outW, outH, { invert = false, onProgres
           tile = { out: new Uint8Array(tileBpl * codedRows), bpl: tileBpl };
         } else {
           const src = await readBytes(file, off, cnt);
-          tile = await decompress(d, src, d.tileW, codedRows, samplesInChunk);
+          tile = await decompress(d, src, d.tileW, codedRows, samplesInChunk, ry1 - ty * d.tileH);
           if (tile.warning) warnings.add(tile.warning);
         }
         if (!band) { single = tile; break; }
@@ -578,11 +589,23 @@ export async function decodeIfd(file, d, outW, outH, { invert = false, onProgres
       const bpl = band ? bandBpl : single.bpl;
       for (let r = 0; r < rows; r++) {
         const y = ty * d.tileH + r;
-        const row = buf.subarray(r * bpl, (r + 1) * bpl);
-        if (d.bps === 1) ds.addBitRow(y, row, W, inkBit);
-        else ds.addSampleRow(y, row, W, samplesInChunk, bytesPerSample, sampleList, luts, d.le);
+        if (y < ry0) continue;
+        if (y >= ry1) break;
+        let row = buf.subarray(r * bpl, (r + 1) * bpl);
+        if (d.bps === 1) {
+          if (tmpRow) { // shift the bits so the region starts at bit 0
+            for (let i = 0; i < tmpRow.length; i++) {
+              tmpRow[i] = ((row[byte0 + i] << shift) | ((row[byte0 + i + 1] | 0) >> (8 - shift))) & 0xff;
+            }
+            row = tmpRow;
+          } else if (byte0) row = row.subarray(byte0);
+          ds.addBitRow(y - ry0, row, rw, inkBit);
+        } else {
+          if (rx0) row = row.subarray(rx0 * samplesInChunk * bytesPerSample);
+          ds.addSampleRow(y - ry0, row, rw, samplesInChunk, bytesPerSample, sampleList, luts, d.le);
+        }
       }
-      if (onProgress) onProgress((plane * tilesY + ty + 1) / (planesInFile * tilesY));
+      if (onProgress) onProgress((plane * (ty1 - ty0) + ty - ty0 + 1) / (planesInFile * (ty1 - ty0)));
     }
     const planes = ds.finish();
     chanIdx.forEach((k, j) => { result[k] = planes[j]; });

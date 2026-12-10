@@ -35,6 +35,7 @@ async function decode(id, items) {
     const d = f.info.ifds[it.ifd];
     const r = await decodeIfd(f.file, d, it.outW, it.outH, {
       invert: it.invert,
+      region: it.region || null,
       onProgress: (p) => self.postMessage({ type: 'progress', id, fraction: (i + p) / items.length }),
     });
     results.push({ file: it.file, ifd: it.ifd, W: it.outW, H: it.outH, planes: r.planes, warnings: r.warnings });

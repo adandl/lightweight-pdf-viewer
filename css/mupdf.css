@@ -199,3 +199,7 @@
   position: absolute; z-index: 3; pointer-events: none;
   border: 2px dashed var(--accent); background: rgba(77, 171, 247, .15);
 }
+
+/* Sharp raster of the visible part at high zoom (positioned in page CSS px). */
+.mu-detail { position: absolute; pointer-events: none; }
+#mu-stage.mu-zoomtool.mu-zoomout #mu-canvas { cursor: zoom-out; }
