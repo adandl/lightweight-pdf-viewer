@@ -152,6 +152,9 @@ export function createCompare(app) {
         app.setStatus('Choose a PDF or TIFF file(s) to compare.');
         return;
       }
+      // The user's saved defaults win over the automatic choice.
+      const d = app.defaults?.();
+      if (d) for (const k of ['threshold', 'smooth', 'ignore', 'dpi', 'fit']) if (d[k] != null) cmp[k] = d[k];
       cmp.active = true;
       cmp.mapping = new Map();
       cmp.manual = new Set();
@@ -159,8 +162,9 @@ export function createCompare(app) {
       cmp._tiffKey = null;
       cmp.view = 'ref';
       $('mu-compare').hidden = false;
-      $('mu-compare-btn').classList.add('btn-active');
+      $('mu-cmp-empty').hidden = true;
       $('mu-swap-group').hidden = false;
+      app.onActive?.(true);
       syncControls();
       await refresh();
     } catch (err) {
@@ -181,8 +185,9 @@ export function createCompare(app) {
     cmp.blurred = new Map();
     if (redraw) {
       $('mu-compare').hidden = true;
-      $('mu-compare-btn').classList.remove('btn-active');
+      $('mu-cmp-empty').hidden = false;
       $('mu-swap-group').hidden = true;
+      app.onActive?.(false);
       $('mu-side-badge').hidden = true;
       $('mu-cmp-detail').hidden = true;
       cmp._detail = null; cmp._detailKey = null;
@@ -762,7 +767,7 @@ export function createCompare(app) {
     drawRegions();
     updateNav();
     // Scroll the area so the region is in the middle.
-    const area = $('mu-area'), stage = $('mu-stage');
+    const area = $('area'), stage = $('stage');
     const z = app.state.zoom / cmp.ref.s;
     const cx = stage.offsetLeft + (rg.x0 + rg.x1) / 2 * z;
     const cy = stage.offsetTop + (rg.y0 + rg.y1) / 2 * z;
@@ -898,6 +903,8 @@ export function createCompare(app) {
     $('mu-cmp-threshold-val').textContent = `${cmp.threshold} %`;
     $('mu-cmp-smooth').value = String(cmp.smooth);
     $('mu-cmp-ignore').value = String(cmp.ignore);
+    $('mu-cmp-smooth')._segSync?.();
+    $('mu-cmp-ignore')._segSync?.();
     $('mu-cmp-dpi').value = String(cmp.dpi);
     $('mu-cmp-fit').value = cmp.fit;
     $('mu-cmp-offx').value = cmp.offX;
@@ -913,14 +920,10 @@ export function createCompare(app) {
 
   function setView(v, redraw = true) {
     cmp.view = v;
-    $('mu-cmp-view-ref').classList.toggle('btn-active', v === 'ref');
-    $('mu-cmp-view-cmp').classList.toggle('btn-active', v === 'cmp');
+    $('mu-cmp-view-ref').classList.toggle('on', v === 'ref');
+    $('mu-cmp-view-cmp').classList.toggle('on', v === 'cmp');
     $('mu-cmp-view-ref').textContent = `Reference ${sideName('ref')}`;
     $('mu-cmp-view-cmp').textContent = sideName('cmp');
-    $('mu-swap-a').textContent = sideName('ref');
-    $('mu-swap-b').textContent = sideName('cmp');
-    $('mu-swap-a').classList.toggle('mu-on', v === 'ref');
-    $('mu-swap-b').classList.toggle('mu-on', v === 'cmp');
     const badge = $('mu-side-badge');
     badge.hidden = !cmp.active;
     badge.textContent = v === 'ref' ? `${sideName('ref')} · reference` : `${sideName('cmp')} · ${cmp.label}`;
@@ -933,7 +936,7 @@ export function createCompare(app) {
   function startBlink() {
     if (blinkTimer || !cmp.active) return;
     blinkTimer = setInterval(() => setView(cmp.view === 'ref' ? 'cmp' : 'ref'), 700);
-    $('mu-blink').classList.add('btn-active');
+    $('mu-blink').classList.add('on');
     $('mu-diff').hidden = true;
     $('mu-diff-regions').style.display = 'none';
   }
@@ -941,7 +944,7 @@ export function createCompare(app) {
     if (!blinkTimer) return;
     clearInterval(blinkTimer);
     blinkTimer = null;
-    $('mu-blink').classList.remove('btn-active');
+    $('mu-blink').classList.remove('on');
     $('mu-diff-regions').style.display = '';
     drawOverlay();
   }
@@ -952,10 +955,9 @@ export function createCompare(app) {
   $('mu-cmp-close').addEventListener('click', () => close(true));
   $('mu-cmp-view-ref').addEventListener('click', () => { stopBlink(); setView('ref'); });
   $('mu-cmp-view-cmp').addEventListener('click', () => { stopBlink(); setView('cmp'); });
-  $('mu-swap').addEventListener('click', toggle);
   $('mu-blink').addEventListener('click', () => (blinkTimer ? stopBlink() : startBlink()));
   // Let X go to the viewer instead of re-pressing the last tapped button.
-  ['mu-swap', 'mu-blink', 'mu-cmp-view-ref', 'mu-cmp-view-cmp'].forEach((id) => $(id).addEventListener('click', (e) => e.currentTarget.blur()));
+  ['mu-blink', 'mu-cmp-view-ref', 'mu-cmp-view-cmp'].forEach((id) => $(id).addEventListener('click', (e) => e.currentTarget.blur()));
   $('mu-cmp-diff').addEventListener('change', (e) => { cmp.showDiff = e.target.checked; drawOverlay(); drawRegions(); });
   $('mu-cmp-threshold').addEventListener('input', (e) => {
     cmp.threshold = Number(e.target.value);
@@ -1018,6 +1020,9 @@ export function createCompare(app) {
       });
     },
     threshold() { return cmp.threshold / 100; },
+    // Current values, for "Save as my defaults".
+    currentSettings() { return { threshold: cmp.threshold, smooth: cmp.smooth, ignore: cmp.ignore, dpi: cmp.dpi, fit: cmp.fit }; },
+    close: () => close(true),
     load,
   };
 }

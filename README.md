@@ -7,9 +7,29 @@ Client-side prepress PDF viewer. Everything runs in the browser; PDFs are never 
   (`mupdf.html` only redirects there, for old links. The former PDF.js viewer was removed:
   PDF.js converts spot colours to their alternate colour space, so it cannot show real plates.)
 
+### Using it
+
+- Toolbar: open, pages, tools (Hand H, Magnifier Z, Eyedropper D; hold Space for the hand),
+  page boxes (B), zoom, Compare, keyboard shortcuts (?), settings, side panel (P).
+- Side panel tabs: **Inks** (show/hide, Solo, coverage, “Always hide this plate”), **Layers**,
+  **Measure** (densitometer, pinned samples, TAC warning) and **Compare**. On narrow screens
+  (iPad portrait, phones) the panel is a bottom sheet.
+- Touch: one finger does what the tool does, two fingers move and pinch-zoom in every tool.
+  Mouse: ⌘/Ctrl + scroll (or trackpad pinch) zooms at the pointer.
+- Settings (gear) are stored in the browser (localStorage): plates and layers that are always
+  hidden (name contains a word, e.g. “Stanz” or “Varnish”), start tool and zoom, last page per
+  file, TAC limit, comparison defaults. “Copy / Paste settings” moves them to another device.
+
+### Code
+
+Plain ES modules, no build step: `js/main.js` (wiring, shortcut list), `viewer.js` (rendering,
+zoom, plates, samples), `tools.js` (hand, magnifier, eyedropper, pinch), `panels.js`,
+`dialogs.js`, `settings.js`, `shortcuts.js`, `engine.js` (MuPDF worker), `compare.js`,
+`tiff-reader.js`; styles in `css/app.css`. `design/ui-mockup.html` is the approved UI draft.
+
 ### Compare
 
-“Compare…” loads a second PDF or TIFF separations from a RIP and compares them plate by plate
+“Compare” loads a second PDF or TIFF separations from a RIP and compares them plate by plate
 with the open (reference) PDF:
 
 - TIFF input: one 1-bit or grayscale file per separation (several can be picked at once),

@@ -1,13 +1,14 @@
 # Builds the GitHub Pages site into the `gh-pages` branch:
 #   /          → the `main` branch (the published viewer)
 #   /preview/  → the feature branch below, for testing before it is merged
+#   /redesign/ → the UI redesign branch, for testing before it is merged
 # Pages must be set to "Deploy from a branch: gh-pages / (root)" once
 # (Settings → Pages). samples/ (customer files) is never copied.
 name: Pages (main + preview)
 
 on:
   push:
-    branches: [main, claude/project-thread-amgcya]
+    branches: [main, claude/project-thread-amgcya, claude/project-thread-7gcsh1]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,7 @@ concurrency:
 
 env:
   PREVIEW_BRANCH: claude/project-thread-amgcya
+  REDESIGN_BRANCH: claude/project-thread-7gcsh1
 
 jobs:
   build:
@@ -43,6 +45,19 @@ jobs:
           ref: ${{ env.PREVIEW_BRANCH }}
           path: preview
 
+      - name: Check out redesign branch (if it still exists)
+        id: redesign
+        run: |
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" "$REDESIGN_BRANCH" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.redesign.outputs.exists == 'true'
+        with:
+          ref: ${{ env.REDESIGN_BRANCH }}
+          path: redesign
+
       - name: Assemble site
         run: |
           mkdir site
@@ -50,6 +65,10 @@ jobs:
           if [ -d preview ]; then
             mkdir -p site/preview
             rsync -a --exclude .git --exclude .github --exclude samples preview/ site/preview/
+          fi
+          if [ -d redesign ]; then
+            mkdir -p site/redesign
+            rsync -a --exclude .git --exclude .github --exclude samples redesign/ site/redesign/
           fi
           touch site/.nojekyll
           find site -path '*/samples*' -prune -print | grep . && { echo "samples/ must not be published"; exit 1; } || true
