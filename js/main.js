@@ -148,6 +148,10 @@ if (qp) {
 }
 
 // ── Keyboard ─────────────────────────────────────────────────────────────────
+// Letters by the character typed (e.key), so they follow the keyboard layout:
+// on a German keyboard Z is where Y is on an English one. Digits use e.code,
+// because Option/Alt changes the character on a Mac.
+const letter = (ch) => (e) => !e.altKey && e.key.toLowerCase() === ch;
 const plate = (e) => state.inks[Number(e.code.slice(5)) - 1];
 const has = () => !!state.plates;
 defineShortcuts([
@@ -158,21 +162,21 @@ defineShortcuts([
   ['Zoom', '0', 'Fit page', (e) => e.key === '0' && !e.altKey, () => fitZoom('fit')],
   ['Zoom', '⌘ / Ctrl + scroll', 'Zoom at the pointer (also trackpad pinch)', null],
   ['Zoom', 'Two fingers', 'Move and pinch-zoom on iPad', null],
-  ['Tools', 'H', 'Hand', (e) => e.code === 'KeyH', () => setTool('hand')],
+  ['Tools', 'H', 'Hand', letter('h'), () => setTool('hand')],
   ['Tools', 'Space (hold)', 'Hand while held', null],
-  ['Tools', 'Z', 'Magnifier', (e) => e.code === 'KeyZ', () => has() && setTool('zoom')],
+  ['Tools', 'Z', 'Magnifier', letter('z'), () => has() && setTool('zoom')],
   ['Tools', 'Option / Ctrl + click', 'Magnifier: zoom out', null],
-  ['Tools', 'D', 'Eyedropper', (e) => e.code === 'KeyD', () => has() && setTool('drop')],
+  ['Tools', 'D', 'Eyedropper', letter('d'), () => has() && setTool('drop')],
   ['Tools', 'Esc', 'Back to the hand', (e) => e.key === 'Escape', () => { closeMenu(); setTool('hand'); }],
-  ['View', 'B', 'Page boxes', (e) => e.code === 'KeyB', () => has() && setShowBoxes(!state.showBoxes)],
+  ['View', 'B', 'Page boxes', letter('b'), () => has() && setShowBoxes(!state.showBoxes)],
   ['View', '1 – 9', 'Show or hide plate 1–9', (e) => /^Digit[1-9]$/.test(e.code) && !e.altKey && !e.shiftKey, (e) => { const i = plate(e); if (i) setInk(i, !i.enabled); }],
   ['View', 'Option / Alt + 1 – 9', 'Show one plate alone', (e) => /^Digit[1-9]$/.test(e.code) && e.altKey, (e) => { const i = plate(e); if (i) solo(i); }],
-  ['View', 'A', 'All plates on', (e) => e.code === 'KeyA', () => setAllInks(true)],
-  ['View', 'P', 'Side panel', (e) => e.code === 'KeyP', togglePanel],
-  ['Compare', 'C', 'Compare tab', (e) => e.code === 'KeyC', () => showTab('compare')],
-  ['Compare', 'X', 'Reference ⇄ comparison', (e) => e.code === 'KeyX', () => compare.toggleView()],
-  ['Compare', 'N', 'Next difference', (e) => e.code === 'KeyN' && !e.shiftKey, () => compare.nextRegion(1)],
-  ['Compare', 'Shift + N', 'Previous difference', (e) => e.code === 'KeyN' && e.shiftKey, () => compare.nextRegion(-1)],
+  ['View', 'A', 'All plates on', letter('a'), () => setAllInks(true)],
+  ['View', 'P', 'Side panel', letter('p'), togglePanel],
+  ['Compare', 'C', 'Compare tab', letter('c'), () => showTab('compare')],
+  ['Compare', 'X', 'Reference ⇄ comparison', letter('x'), () => compare.toggleView()],
+  ['Compare', 'N', 'Next difference', (e) => letter('n')(e) && !e.shiftKey, () => compare.nextRegion(1)],
+  ['Compare', 'Shift + N', 'Previous difference', (e) => letter('n')(e) && e.shiftKey, () => compare.nextRegion(-1)],
   ['Help', '?', 'This overview', (e) => e.key === '?', openOverview],
 ]);
 window.addEventListener('keydown', (e) => {
