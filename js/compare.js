@@ -117,7 +117,8 @@ export function createCompare(app) {
     const files = [...fileList];
     if (!files.length) return;
     if (!app.state.pages) { app.setStatus('Open the reference PDF first, then the file(s) to compare.'); return; }
-    const isPdf = (f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+    // Illustrator .ai files with an embedded PDF count as PDFs.
+    const isPdf = (f) => /\.(pdf|ai)$/i.test(f.name) || f.type === 'application/pdf' || f.type === 'application/illustrator';
     const isTiff = (f) => /\.tiff?$/i.test(f.name) || f.type === 'image/tiff';
     const pdfs = files.filter(isPdf), tiffs = files.filter(isTiff);
     try {
@@ -149,7 +150,7 @@ export function createCompare(app) {
         const problems = r.files.flatMap((f) => f.ifds.filter((d) => d.problem && !d.reduced).map((d) => `${f.name}: ${d.problem}`));
         cmp.note = problems.length ? `Skipped: ${problems.join('; ')}` : '';
       } else {
-        app.setStatus('Choose a PDF or TIFF file(s) to compare.');
+        app.setStatus('Choose a PDF, AI or TIFF file(s) to compare.');
         return;
       }
       // The user's saved defaults win over the automatic choice.

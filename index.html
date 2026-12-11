@@ -11,9 +11,9 @@
   <header class="bar">
     <div class="grp brand">
       <span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <label class="b out" id="open-btn" title="Open PDF (or drop it on the window)">
+      <label class="b out" id="open-btn" title="Open PDF or Illustrator .ai (or drop it on the window)">
         <svg class="i"><use href="#i-open"/></svg><span class="lbl">Open</span>
-        <input type="file" id="file-input" accept=".pdf,application/pdf" hidden>
+        <input type="file" id="file-input" accept=".pdf,.ai,application/pdf,application/illustrator,application/postscript" hidden>
       </label>
       <span class="fname" id="fname"></span>
     </div>
@@ -40,7 +40,7 @@
     </div>
     <div class="sp"></div>
     <div class="grp">
-      <button class="b out" id="compare-btn" title="Compare with another PDF or RIP TIFFs (C)" aria-label="Compare"><svg class="i"><use href="#i-cmp"/></svg><span class="lbl">Compare</span><kbd>C</kbd></button>
+      <button class="b out" id="compare-btn" title="Compare with another PDF, .ai or RIP TIFFs (C)" aria-label="Compare"><svg class="i"><use href="#i-cmp"/></svg><span class="lbl">Compare</span><kbd>C</kbd></button>
       <button class="b" id="keys-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="i"><use href="#i-key"/></svg></button>
       <button class="b" id="settings-btn" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
       <button class="b" id="panel-btn" title="Show or hide the side panel (P)" aria-label="Side panel"><svg class="i"><use href="#i-panel"/></svg></button>
@@ -53,8 +53,8 @@
         <div id="drop-hint">
           <div class="empty big">
             <strong>Open a PDF to see its separations</strong>
-            Drop a PDF here or choose one. Rendering runs locally in your browser with MuPDF (WebAssembly); nothing is uploaded.
-            <br><label class="b pri" style="margin-top:14px">Choose PDF…<input type="file" id="file-input-2" accept=".pdf,application/pdf" hidden></label>
+            Drop a PDF or a PDF-compatible Illustrator file (.ai) here, or choose one. Rendering runs locally in your browser with MuPDF (WebAssembly); nothing is uploaded.
+            <br><label class="b pri" style="margin-top:14px">Choose PDF…<input type="file" id="file-input-2" accept=".pdf,.ai,application/pdf,application/illustrator,application/postscript" hidden></label>
           </div>
         </div>
         <div id="stage" hidden>
@@ -101,9 +101,9 @@
         <div id="mu-cmp-empty">
           <label class="empty drop-cmp" id="cmp-drop">
             <strong>Compare with another file</strong>
-            Drop a second PDF or the TIFF separations from your RIP here. Several TIFFs can be chosen at once; plates are matched by name.
+            Drop a second PDF or .ai file, or the TIFF separations from your RIP here. Several TIFFs can be chosen at once; plates are matched by name.
             <br><span class="b pri" style="margin-top:12px">Choose files…</span>
-            <input type="file" id="mu-cmp-file-input" accept=".pdf,.tif,.tiff,application/pdf,image/tiff" multiple hidden>
+            <input type="file" id="mu-cmp-file-input" accept=".pdf,.ai,.tif,.tiff,application/pdf,application/illustrator,application/postscript,image/tiff" multiple hidden>
           </label>
           <p class="fine" id="cmp-defaults"></p>
         </div>

@@ -9,9 +9,22 @@ import * as mupdf from '../vendor/mupdf/mupdf.js';
 const docs = { ref: null, cmp: null };
 let doc = null; // the reference document; layers always apply to it
 
+// Illustrator files saved with "Create PDF Compatible File" are PDFs inside
+// (usually starting with %PDF, sometimes after a PostScript/EPS header).
+// Returns the bytes from the PDF header on, or throws a helpful error.
+function pdfBytes(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const sig = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+  const limit = Math.min(bytes.length - sig.length, 4 * 1024 * 1024);
+  for (let i = 0; i <= limit; i++) {
+    if (bytes[i] === 0x25 && sig.every((c, k) => bytes[i + k] === c)) return i === 0 ? bytes : bytes.subarray(i);
+  }
+  throw new Error('No PDF inside this file. For Illustrator (.ai) files, save them with “Create PDF Compatible File” turned on.');
+}
+
 function open(buffer, key = 'ref') {
   if (docs[key]) { docs[key].destroy(); docs[key] = null; }
-  const d = mupdf.Document.openDocument(buffer, 'application/pdf');
+  const d = mupdf.Document.openDocument(pdfBytes(buffer), 'application/pdf');
   if (!(d instanceof mupdf.PDFDocument)) { d.destroy(); throw new Error('Not a PDF file'); }
   docs[key] = d;
   if (key === 'ref') { doc = d; return { pages: d.countPages(), layers: listLayers() }; }

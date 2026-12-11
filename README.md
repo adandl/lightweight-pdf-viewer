@@ -9,6 +9,8 @@ Client-side prepress PDF viewer. Everything runs in the browser; PDFs are never 
 
 ### Using it
 
+- Opens PDFs and Illustrator `.ai` files saved as “PDF compatible” (the embedded PDF is used),
+  for viewing and on either side of a comparison.
 - Toolbar: open, pages, tools (Hand H, Magnifier Z, Eyedropper D; hold Space for the hand),
   page boxes (B), zoom, Compare, keyboard shortcuts (?), settings, side panel (P).
 - Side panel tabs: **Inks** (show/hide, Solo, coverage, “Always hide this plate”), **Layers**,
