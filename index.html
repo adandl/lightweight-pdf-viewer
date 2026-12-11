@@ -105,6 +105,7 @@
             <br><span class="b pri" style="margin-top:12px">Choose files…</span>
             <input type="file" id="mu-cmp-file-input" accept=".pdf,.ai,.tif,.tiff,application/pdf,application/illustrator,application/postscript,image/tiff" multiple hidden>
           </label>
+          <p class="cmp-msg" id="cmp-msg" hidden></p>
           <p class="fine" id="cmp-defaults"></p>
         </div>
 
@@ -112,6 +113,7 @@
           <div class="card">
             <div class="hd" style="margin:0"><h3 id="mu-cmp-file" class="ell"></h3><button class="lnk" id="mu-cmp-close" title="End the comparison">Close</button></div>
             <div class="fine warn" id="mu-cmp-note" hidden></div>
+            <div class="cmp-msg" id="cmp-msg-active" hidden></div>
             <div class="fine" id="mu-cmp-seps-hint" hidden>The TIFF separations are compared with the page shown.</div>
           </div>
           <label class="tg"><span>Mark differences</span><input type="checkbox" class="sw2" id="mu-cmp-diff" checked></label>

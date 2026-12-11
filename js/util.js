@@ -61,12 +61,13 @@ export function segmented(select) {
 }
 
 let toastTimer;
-export function toast(text) {
+export function toast(text, error = false) {
   const el = $('toast');
   el.textContent = text;
+  el.classList.toggle('err', error);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => el.classList.remove('show'), error ? 7000 : 2400);
 }
 
 export function setStatus(text) { $('status').textContent = text; }

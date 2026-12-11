@@ -21,7 +21,10 @@ const compare = createCompare({
   redraw: () => buildInks(),
   refreshProbe,
   defaults: () => settings.compare,
+  busy: (msg) => cmpMessage(msg, true),
+  error: (msg) => { cmpMessage(msg); toast(msg, true); },
   onActive: (active) => {
+    cmpMessage('');
     $('compare-dot').hidden = !active;
     $('compare-btn').classList.toggle('on', active);
     if (active) showTab('compare');
@@ -29,6 +32,17 @@ const compare = createCompare({
   },
 });
 hooks.compare = compare;
+
+// A message in the Compare tab (error, or progress while loading).
+function cmpMessage(text, busy = false) {
+  for (const id of ['cmp-msg', 'cmp-msg-active']) {
+    const el = $(id);
+    el.textContent = text;
+    el.hidden = !text;
+    el.classList.toggle('busy', busy);
+  }
+  if (text && !busy) showTab('compare');
+}
 
 $('cmp-save').addEventListener('click', () => {
   settings.compare = compare.currentSettings();
@@ -49,7 +63,7 @@ cmpDrop.addEventListener('dragleave', () => cmpDrop.classList.remove('dragover')
 cmpDrop.addEventListener('drop', (e) => {
   e.preventDefault(); e.stopPropagation();
   cmpDrop.classList.remove('dragover');
-  if (e.dataTransfer.files.length) compare.load(e.dataTransfer.files);
+  if (e.dataTransfer.files.length) { cmpMessage(''); compare.load(e.dataTransfer.files); }
 });
 
 // ── Toolbar ──────────────────────────────────────────────────────────────────

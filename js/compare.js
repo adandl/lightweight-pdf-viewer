@@ -112,11 +112,14 @@ export function createCompare(app) {
     });
   }
 
+  // Errors go to the status bar and, so they are not missed, to the panel and a toast.
+  const fail = (msg) => { app.setStatus(msg); app.error?.(msg); };
+
   // ── Loading ───────────────────────────────────────────────────────────────
   async function load(fileList) {
     const files = [...fileList];
     if (!files.length) return;
-    if (!app.state.pages) { app.setStatus('Open the reference PDF first, then the file(s) to compare.'); return; }
+    if (!app.state.pages) { fail('Open the reference PDF first, then the file(s) to compare.'); return; }
     // Illustrator .ai files with an embedded PDF count as PDFs.
     const isPdf = (f) => /\.(pdf|ai)$/i.test(f.name) || f.type === 'application/pdf' || f.type === 'application/illustrator';
     const isTiff = (f) => /\.tiff?$/i.test(f.name) || f.type === 'image/tiff';
@@ -127,6 +130,7 @@ export function createCompare(app) {
         if (pdfs.length > 1 || tiffs.length) app.setStatus('Comparing with the first PDF only.');
         const f = pdfs[0];
         app.setStatus(`Loading ${f.name} for comparison…`);
+        app.busy?.(`Loading ${f.name}…`);
         const buffer = await f.arrayBuffer();
         const r = await app.call({ type: 'open', doc: 'cmp', buffer }, [buffer]);
         cmp.kind = 'pdf';
@@ -136,6 +140,7 @@ export function createCompare(app) {
         cmp.ignore = 0;
       } else if (tiffs.length) {
         app.setStatus(`Reading ${tiffs.length} TIFF file${tiffs.length > 1 ? 's' : ''}…`);
+        app.busy?.(`Reading ${tiffs.length} TIFF file${tiffs.length > 1 ? 's' : ''}…`);
         const r = await tcall({ type: 'open', files: tiffs });
         cmp.kind = 'tiff';
         cmp.tiffFiles = r.files;
@@ -150,7 +155,7 @@ export function createCompare(app) {
         const problems = r.files.flatMap((f) => f.ifds.filter((d) => d.problem && !d.reduced).map((d) => `${f.name}: ${d.problem}`));
         cmp.note = problems.length ? `Skipped: ${problems.join('; ')}` : '';
       } else {
-        app.setStatus('Choose a PDF, AI or TIFF file(s) to compare.');
+        fail(`Can’t compare ${files.map((f) => f.name).join(', ')}: choose a PDF, .ai or TIFF file(s).`);
         return;
       }
       // The user's saved defaults win over the automatic choice.
@@ -169,7 +174,7 @@ export function createCompare(app) {
       syncControls();
       await refresh();
     } catch (err) {
-      app.setStatus(`Compare error: ${err.message}`);
+      fail(`Compare error: ${err.message}`);
     }
   }
 
@@ -225,7 +230,7 @@ export function createCompare(app) {
     } catch (err) {
       if (token === refreshToken) {
         cmp.ref = null; cmp.chans = []; cmp.result = null;
-        app.setStatus(`Compare error: ${err.message}`);
+        fail(`Compare error: ${err.message}`);
       }
     } finally {
       cmp.busy--;

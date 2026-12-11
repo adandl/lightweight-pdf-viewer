@@ -197,6 +197,9 @@ summary .lnk { margin-left: auto; }
 #mu-cmp-extra input { width: 18px; height: 18px; margin: 0; accent-color: var(--acc); }
 .mu-val.mu-diff-val { color: var(--bad) !important; }
 .mu-val.mu-ok { color: var(--good) !important; }
+.cmp-msg { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #3a1d1f; color: #ffb3b3; font-size: 13px; }
+.cmp-msg.busy { background: var(--raise); color: var(--mute); }
+#toast.err { border-color: #7a2a2e; color: #ffb3b3; }
 .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 
 /* ── Status bar ──────────────────────────────────────────────────────────── */
