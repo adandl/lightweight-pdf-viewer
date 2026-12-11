@@ -8,7 +8,7 @@
 
 import { $, emit } from './util.js';
 import {
-  state, area, stage, canvas, eventToPixel, probe, addSample, renderMarks, zoomTo, zoomStep, ZOOMS,
+  hooks, state, area, stage, canvas, eventToPixel, probe, addSample, renderMarks, zoomTo, zoomStep, ZOOMS,
 } from './viewer.js';
 import { settings } from './settings.js';
 
@@ -59,6 +59,13 @@ area.addEventListener('pointerdown', (e) => {
   if (pointers.size > 2) return;
 
   const t = e.button === 1 ? 'hand' : effective();
+  // Compare: "move by dragging" moves the comparison file instead of the page.
+  if (t !== 'hand' || !tool.space) {
+    if (e.button !== 1 && !tool.space && hooks.compare?.dragMode && hooks.compare.dragStart()) {
+      drag = { kind: 'cmpmove', id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+      return;
+    }
+  }
   if (t === 'hand') {
     drag = { kind: 'pan', id: e.pointerId, x: e.clientX, y: e.clientY, sl: area.scrollLeft, st: area.scrollTop };
     area.classList.add('panning');
@@ -93,6 +100,9 @@ area.addEventListener('pointermove', (e) => {
       const p = stagePoint(e);
       drag.x1 = p.x; drag.y1 = p.y;
       drawZoomRect();
+    } else if (drag.kind === 'cmpmove') {
+      drag.dx = e.clientX - drag.x; drag.dy = e.clientY - drag.y;
+      hooks.compare.dragMove(drag.dx, drag.dy);
     } else if (drag.kind === 'pick') {
       const p = eventToPixel(e);
       if (p) { state.pending.x = p.x; state.pending.y = p.y; probe(p); renderMarks(); }
@@ -131,7 +141,9 @@ function endDrag(apply = true) {
   drag = null;
   area.classList.remove('panning');
   if (!d) return;
-  if (d.kind === 'zoomrect') {
+  if (d.kind === 'cmpmove') {
+    hooks.compare.dragEnd(d.dx, d.dy, apply);
+  } else if (d.kind === 'zoomrect') {
     $('zoom-rect').hidden = true;
     if (apply) applyZoomRect(d);
   } else if (d.kind === 'pick') {
@@ -198,6 +210,7 @@ function startPinch() {
   if (drag) { // the first finger started a tool action: drop it
     if (drag.kind === 'pick') { state.pending = null; renderMarks(); }
     if (drag.kind === 'zoomrect') $('zoom-rect').hidden = true;
+    if (drag.kind === 'cmpmove') hooks.compare.dragEnd(0, 0, false);
     drag = null;
     area.classList.remove('panning');
   }

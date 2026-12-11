@@ -145,8 +145,53 @@
             </div>
           </details>
 
+          <details open id="cmp-align">
+            <summary>Alignment</summary>
+            <div class="actions" style="margin-top:0">
+              <button class="b pri" id="cmp-auto" title="Find rotation and offset from the page content">Auto-align</button>
+              <button class="b out" id="cmp-trim">Match trim boxes</button>
+              <button class="b out" id="cmp-reset" title="No rotation, no offset">Reset</button>
+            </div>
+            <p class="cmp-msg busy" id="cmp-align-msg" hidden></p>
+            <div class="fld">
+              <span>Rotate</span>
+              <div class="segs" id="cmp-rot90" role="group" aria-label="Rotate in 90° steps">
+                <button type="button" data-rot="0">0°</button><button type="button" data-rot="90">90°</button><button type="button" data-rot="180">180°</button><button type="button" data-rot="270">270°</button>
+              </div>
+            </div>
+            <div class="fld wide3">
+              <label for="cmp-rot-fine">Fine angle</label>
+              <input type="range" id="cmp-rot-fine" min="-5" max="5" step="0.05" value="0" title="Turn the comparison file by a small angle (clockwise = positive)">
+              <input type="number" id="cmp-rot-fine-val" step="0.05" value="0" inputmode="decimal" aria-label="Fine angle in degrees" class="small-num">
+            </div>
+            <div class="fld">
+              <label for="mu-cmp-offx">Offset X / Y</label>
+              <span class="offset">
+                <input type="number" id="mu-cmp-offx" step="0.1" value="0" inputmode="decimal" title="Move the comparison file to the right (mm)" aria-label="Offset X in mm">
+                <input type="number" id="mu-cmp-offy" step="0.1" value="0" inputmode="decimal" title="Move the comparison file down (mm)" aria-label="Offset Y in mm">
+                <span class="fine">mm</span>
+              </span>
+            </div>
+            <div class="nudge">
+              <div class="pad" role="group" aria-label="Move the comparison file">
+                <button class="b out" data-nudge="u" title="Up (Alt/Option + ↑)" aria-label="Move up"><svg class="i" style="transform:rotate(90deg)"><use href="#i-left"/></svg></button>
+                <button class="b out" data-nudge="l" title="Left (Alt/Option + ←)" aria-label="Move left"><svg class="i"><use href="#i-left"/></svg></button>
+                <button class="b out" data-nudge="r" title="Right (Alt/Option + →)" aria-label="Move right"><svg class="i"><use href="#i-right"/></svg></button>
+                <button class="b out" data-nudge="d" title="Down (Alt/Option + ↓)" aria-label="Move down"><svg class="i" style="transform:rotate(-90deg)"><use href="#i-left"/></svg></button>
+              </div>
+              <div class="step">
+                <label for="cmp-step" class="fine">Step</label>
+                <select id="cmp-step" data-seg title="How far one press moves the comparison file">
+                  <option value="0.05">0.05</option><option value="0.1" selected>0.1</option><option value="0.5">0.5</option><option value="2">2 mm</option>
+                </select>
+              </div>
+            </div>
+            <label class="tg"><span>Move by dragging the page</span><input type="checkbox" class="sw2" id="cmp-drag"></label>
+            <p class="fine" style="margin:0">While this is on, dragging moves the comparison file instead of the page (two fingers still move the page).</p>
+          </details>
+
           <details>
-            <summary>Alignment and resolution</summary>
+            <summary>Resolution and size</summary>
             <div class="fld">
               <label for="mu-cmp-dpi">Resolution</label>
               <select id="mu-cmp-dpi" title="Resolution at which both files are compared">
@@ -158,14 +203,6 @@
               <select id="mu-cmp-fit" title="Real size (from the TIFF resolution or the PDF page) or scaled to the reference page">
                 <option value="size">Real size, centred</option><option value="page">Fit to page</option>
               </select>
-            </div>
-            <div class="fld">
-              <label for="mu-cmp-offx">Offset X / Y</label>
-              <span class="offset">
-                <input type="number" id="mu-cmp-offx" step="0.1" value="0" inputmode="decimal" title="Move the comparison file to the right (mm)" aria-label="Offset X in mm">
-                <input type="number" id="mu-cmp-offy" step="0.1" value="0" inputmode="decimal" title="Move the comparison file down (mm)" aria-label="Offset Y in mm">
-                <span class="fine">mm</span>
-              </span>
             </div>
             <div class="fld" id="mu-cmp-pages-row" hidden>
               <label for="mu-cmp-pages">TIFF pages</label>

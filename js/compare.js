@@ -6,6 +6,8 @@
 // plate. A pixel counts as different when the ink of any compared plate
 // differs by more than the threshold.
 
+import { spectrum, correlate, pow2, tick } from './align.js';
+
 const $ = (id) => document.getElementById(id);
 
 const PROCESS_ALIASES = [
@@ -71,6 +73,9 @@ export function createCompare(app) {
     smooth: 0,            // box blur radius in analysis px
     ignore: 0,            // ignore differences thinner than 2·ignore+1 px (morphological opening)
     offX: 0, offY: 0,     // mm, moves the comparison file
+    rot: 0,               // degrees clockwise, rotates the comparison file about its centre
+    cmpBoxes: null,       // comparison PDF: { boxes, bounds } of the current page
+    dragging: false,      // moving the comparison file by hand (preview)
     fit: 'size',          // 'size' (real size from dpi / page box) | 'page' (scale to the reference page)
     view: 'ref',          // which side is shown
     showDiff: true,
@@ -162,6 +167,8 @@ export function createCompare(app) {
       const d = app.defaults?.();
       if (d) for (const k of ['threshold', 'smooth', 'ignore', 'dpi', 'fit']) if (d[k] != null) cmp[k] = d[k];
       cmp.active = true;
+      cmp.rot = 0; cmp.offX = 0; cmp.offY = 0;
+      setAlignMsg('');
       cmp.mapping = new Map();
       cmp.manual = new Set();
       cmp.extras = new Map();
@@ -245,6 +252,7 @@ export function createCompare(app) {
       const names = ['Cyan', 'Magenta', 'Yellow', 'Black', ...r.seps.map((x) => x.name)];
       const rgbs = [...['Cyan', 'Magenta', 'Yellow', 'Black'].map((n) => PROCESS_RGB[n]), ...r.seps.map((x) => x.rgb)];
       const ptW = r.bounds[2] - r.bounds[0], ptH = r.bounds[3] - r.bounds[1];
+      cmp.cmpBoxes = { boxes: r.boxes, bounds: r.bounds };
       return names.map((name, c) => {
         const data = new Uint8Array(r.W * r.H);
         for (let i = 0, p = c; i < data.length; i++, p += r.n) data[i] = r.data[p];
@@ -330,45 +338,279 @@ export function createCompare(app) {
   const mappedKeys = () => new Set([...cmp.mapping.values()].filter((k) => k !== EMPTY && k !== SKIP));
 
   // ── Alignment on the reference raster ─────────────────────────────────────
+  // Where a comparison channel sits on the reference page. Reference pt =
+  // refCentre + offset + k · R(rot) · (channel pt − channel centre), with
+  // k ≠ 1 only with "fit to page". p overrides rot / offX / offY (auto-align).
+  function xform(ch, p = cmp) {
+    const refW = cmp.ref.wPt, refH = cmp.ref.hPt;
+    const a = (p.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+    const bw = Math.abs(cos) * ch.ptW + Math.abs(sin) * ch.ptH, bh = Math.abs(sin) * ch.ptW + Math.abs(cos) * ch.ptH;
+    const k = cmp.fit === 'page' ? Math.min(refW / bw, refH / bh) : 1;
+    const cxR = refW / 2 + mm2pt(p.offX), cyR = refH / 2 + mm2pt(p.offY);
+    const cxC = ch.ptW / 2, cyC = ch.ptH / 2;
+    return {
+      k, cos, sin, cxR, cyR, cxC, cyC,
+      // reference pt → channel pt
+      toCh: (x, y) => {
+        const dx = (x - cxR) / k, dy = (y - cyR) / k;
+        return [cos * dx + sin * dy + cxC, -sin * dx + cos * dy + cyC];
+      },
+      // channel pt → reference pt
+      toRef: (x, y) => {
+        const dx = x - cxC, dy = y - cyC;
+        return [cxR + k * (cos * dx - sin * dy), cyR + k * (sin * dx + cos * dy)];
+      },
+    };
+  }
+  const rotated = () => Math.abs(cmp.rot % 360) > 1e-6;
+
+  // Without rotation: reference pt = ox + k · channel pt.
+  function placement(ch) {
+    const t = xform(ch);
+    return { k: t.k, ox: t.cxR - t.k * t.cxC, oy: t.cyR - t.k * t.cyC };
+  }
+
   function align() {
     cmp.aligned = new Map();
     cmp.blurred = new Map();
-    const { W, H, s, wPt, hPt } = cmp.ref;
-    const refW = wPt, refH = hPt; // real page size; the raster is rounded up to whole pixels
+    const { W, H, s } = cmp.ref;
     for (const ch of cmp.chans) {
-      const { k, ox, oy } = placement(ch);
       const rx = ch.rx || ch.W / ch.ptW, ry = ch.ry || ch.H / ch.ptH; // channel px per pt
-      const xmap = new Int32Array(W), ymap = new Int32Array(H);
-      for (let x = 0; x < W; x++) {
-        const bx = Math.floor(((x + 0.5) / s - ox) / k * rx);
-        xmap[x] = bx >= 0 && bx < ch.W ? bx : -1;
-      }
-      for (let y = 0; y < H; y++) {
-        const by = Math.floor(((y + 0.5) / s - oy) / k * ry);
-        ymap[y] = by >= 0 && by < ch.H ? by * ch.W : -1;
-      }
       const out = new Uint8Array(W * H);
-      for (let y = 0; y < H; y++) {
-        const row = ymap[y];
-        if (row < 0) continue;
-        const o = y * W;
-        for (let x = 0; x < W; x++) { const bx = xmap[x]; if (bx >= 0) out[o + x] = ch.data[row + bx]; }
+      if (!rotated()) {
+        const { k, ox, oy } = placement(ch);
+        const xmap = new Int32Array(W), ymap = new Int32Array(H);
+        for (let x = 0; x < W; x++) {
+          const bx = Math.floor(((x + 0.5) / s - ox) / k * rx);
+          xmap[x] = bx >= 0 && bx < ch.W ? bx : -1;
+        }
+        for (let y = 0; y < H; y++) {
+          const by = Math.floor(((y + 0.5) / s - oy) / k * ry);
+          ymap[y] = by >= 0 && by < ch.H ? by * ch.W : -1;
+        }
+        for (let y = 0; y < H; y++) {
+          const row = ymap[y];
+          if (row < 0) continue;
+          const o = y * W;
+          for (let x = 0; x < W; x++) { const bx = xmap[x]; if (bx >= 0) out[o + x] = ch.data[row + bx]; }
+        }
+      } else {
+        // Rotated: walk each row along the (affine) source line.
+        const t = xform(ch);
+        const [x0, y0] = t.toCh(0.5 / s, 0);
+        const [x1, y1] = t.toCh(1.5 / s, 0);
+        const ddx = (x1 - x0) * rx, ddy = (y1 - y0) * ry;
+        for (let y = 0; y < H; y++) {
+          let [cx, cy] = t.toCh(0.5 / s, (y + 0.5) / s);
+          cx *= rx; cy *= ry;
+          const o = y * W;
+          for (let x = 0; x < W; x++, cx += ddx, cy += ddy) {
+            const bx = Math.floor(cx), by = Math.floor(cy);
+            if (bx >= 0 && by >= 0 && bx < ch.W && by < ch.H) out[o + x] = ch.data[by * ch.W + bx];
+          }
+        }
       }
       cmp.aligned.set(ch.key, out);
     }
   }
 
-  // Where a comparison channel sits on the reference page: reference pt =
-  // ox + k · channel pt (k ≠ 1 only with "fit to page").
-  function placement(ch) {
-    const refW = cmp.ref.wPt, refH = cmp.ref.hPt;
-    const k = cmp.fit === 'page' ? Math.min(refW / ch.ptW, refH / ch.ptH) : 1;
-    return {
-      k,
-      ox: (refW - ch.ptW * k) / 2 + mm2pt(cmp.offX),
-      oy: (refH - ch.ptH * k) / 2 + mm2pt(cmp.offY),
-    };
+  // ── Auto-align ────────────────────────────────────────────────────────────
+  // Total ink of the reference on a grid of g cells per pt.
+  function refInk(g) {
+    const { W, H, n, data, s, wPt, hPt } = cmp.ref;
+    const gw = Math.max(8, Math.ceil(wPt * g)), gh = Math.max(8, Math.ceil(hPt * g));
+    const sum = new Float32Array(gw * gh), cnt = new Float32Array(gw * gh);
+    const f = g / s;
+    for (let y = 0; y < H; y++) {
+      const row = Math.min(gh - 1, Math.floor((y + 0.5) * f)) * gw;
+      for (let x = 0, i = y * W * n; x < W; x++) {
+        let t = 0;
+        for (let c = 0; c < n; c++, i++) t += data[i];
+        const cell = row + Math.min(gw - 1, Math.floor((x + 0.5) * f));
+        sum[cell] += t; cnt[cell]++;
+      }
+    }
+    for (let i = 0; i < sum.length; i++) sum[i] = cnt[i] ? sum[i] / cnt[i] / 255 : 0;
+    return { img: sum, gw, gh };
   }
+  // Total ink of the comparison file on the same grid, placed with p.
+  function cmpInk(g, gw, gh, p) {
+    const img = new Float32Array(gw * gh);
+    const subs = [0.25, 0.75];
+    for (const ch of cmp.chans) {
+      const t = xform(ch, p);
+      const rx = ch.rx || ch.W / ch.ptW, ry = ch.ry || ch.H / ch.ptH;
+      for (let y = 0; y < gh; y++) {
+        for (let x = 0; x < gw; x++) {
+          let v = 0;
+          for (const sy of subs) for (const sx of subs) {
+            const [cx, cy] = t.toCh((x + sx) / g, (y + sy) / g);
+            const bx = Math.floor(cx * rx), by = Math.floor(cy * ry);
+            if (bx >= 0 && by >= 0 && bx < ch.W && by < ch.H) v += ch.data[by * ch.W + bx];
+          }
+          img[y * gw + x] += v / (4 * 255);
+        }
+      }
+    }
+    return img;
+  }
+
+  // Finds rotation (90° steps, then fine) and offset from the page content.
+  async function autoAlign() {
+    if (!cmp.ref || !cmp.chans.length) return null;
+    const { wPt, hPt } = cmp.ref;
+    const report = (m) => { app.setStatus(m); setAlignMsg(m, true); };
+    report('Aligning… finding the rotation');
+    await tick();
+    // Coarse: about 200 cells on the long side.
+    const g1 = 200 / Math.max(wPt, hPt);
+    const R1 = refInk(g1);
+    const n1 = pow2(Math.max(R1.gw, R1.gh) * 1.5);
+    const A1 = spectrum(R1.img, R1.gw, R1.gh, n1);
+    const cellMm = 25.4 / 72 / g1;
+    const tryAt = (rot, offX, offY) => {
+      const B = spectrum(cmpInk(g1, R1.gw, R1.gh, { rot, offX, offY }), R1.gw, R1.gh, n1);
+      const c = correlate(A1, B);
+      return { rot, offX: offX + c.dx * cellMm, offY: offY + c.dy * cellMm, peak: c.peak };
+    };
+    let best = null;
+    for (const rot of [0, 90, 180, 270]) {
+      const r = tryAt(rot, 0, 0);
+      if (!best || r.peak > best.peak) best = r;
+      await tick();
+    }
+    report('Aligning… fine angle');
+    for (const [span, step] of [[2, 0.5], [0.4, 0.1]]) {
+      const base = best;
+      for (let a = -span; a <= span + 1e-9; a += step) {
+        if (Math.abs(a) < 1e-9) continue;
+        const r = tryAt(base.rot + a, base.offX, base.offY);
+        if (r.peak > best.peak) best = r;
+      }
+      await tick();
+    }
+    // Fine: about 800 cells on the long side, but no finer than the analysis raster.
+    report('Aligning… fine position');
+    await tick();
+    const g2 = Math.min(cmp.ref.s, 800 / Math.max(wPt, hPt));
+    const R2 = refInk(g2);
+    const n2 = pow2(Math.max(R2.gw, R2.gh) * 1.15);
+    const A2 = spectrum(R2.img, R2.gw, R2.gh, n2);
+    const B2 = spectrum(cmpInk(g2, R2.gw, R2.gh, best), R2.gw, R2.gh, n2);
+    const c2 = correlate(A2, B2);
+    const mmPerCell = 25.4 / 72 / g2;
+    if (Math.abs(c2.dx * mmPerCell) < 3 && Math.abs(c2.dy * mmPerCell) < 3) {
+      best = { ...best, offX: best.offX + c2.dx * mmPerCell, offY: best.offY + c2.dy * mmPerCell };
+    }
+    best.rot = ((best.rot % 360) + 360) % 360;
+    return best;
+  }
+
+  // Comparison PDF: put its TrimBox centre on the reference TrimBox centre.
+  function trimAlignment() {
+    const rb = app.state.boxes, rbo = app.state.bounds, cb = cmp.cmpBoxes;
+    if (cmp.kind !== 'pdf' || !cb || !rb?.TrimBox || !cb.boxes?.TrimBox || !cmp.chans.length) return null;
+    const rt = rb.TrimBox, ct = cb.boxes.TrimBox;
+    const refC = [(rt[0] + rt[2]) / 2 - rbo[0], (rt[1] + rt[3]) / 2 - rbo[1]];
+    const chC = [(ct[0] + ct[2]) / 2 - cb.bounds[0], (ct[1] + ct[3]) / 2 - cb.bounds[1]];
+    // Trim boxes of different orientation: turn the comparison by 90°.
+    const refLand = rt[2] - rt[0] > rt[3] - rt[1], cmpLand = ct[2] - ct[0] > ct[3] - ct[1];
+    let rot = Math.round(cmp.rot / 90) * 90;
+    if (refLand !== cmpLand && rot % 180 === 0) rot += 90;
+    if (refLand === cmpLand && rot % 180 !== 0) rot -= 90;
+    rot = ((rot % 360) + 360) % 360;
+    const t = xform(cmp.chans[0], { rot, offX: 0, offY: 0 });
+    const [x, y] = t.toRef(chC[0], chC[1]);
+    const pt2mm = 25.4 / 72;
+    return { rot, offX: (refC[0] - x) * pt2mm, offY: (refC[1] - y) * pt2mm };
+  }
+
+  function setAlignment(a) {
+    cmp.rot = Math.round((((a.rot % 360) + 360) % 360) * 100) / 100;
+    cmp.offX = Math.round(a.offX * 100) / 100;
+    cmp.offY = Math.round(a.offY * 100) / 100;
+    syncAlignControls();
+    if (cmp.ref) { align(); recompute(false); drawCmpView(); updateDetail(); }
+  }
+
+  function setAlignMsg(text, busy = false) {
+    const el = $('cmp-align-msg');
+    el.textContent = text;
+    el.hidden = !text;
+    el.classList.toggle('busy', busy);
+    el.classList.remove('warn');
+  }
+
+  async function runAuto() {
+    if (!cmp.ref) return;
+    $('cmp-auto').disabled = true;
+    try {
+      const a = await autoAlign();
+      if (!a) return;
+      setAlignment(a);
+      const sure = a.peak > 0.04;
+      setAlignMsg(sure
+        ? `Aligned: moved ${fmtMm(a.offX)} / ${fmtMm(a.offY)} mm, rotated ${fmtDeg(a.rot)}.`
+        : `Best guess (low certainty): ${fmtMm(a.offX)} / ${fmtMm(a.offY)} mm, ${fmtDeg(a.rot)}. Please check and adjust by hand.`, true);
+      $('cmp-align-msg').classList.toggle('warn', !sure);
+    } catch (err) {
+      setAlignMsg(`Auto-align failed: ${err.message}`);
+    } finally {
+      $('cmp-auto').disabled = false;
+    }
+  }
+  const fmtMm = (v) => (v >= 0 ? '+' : '') + v.toFixed(2);
+  const fmtDeg = (v) => { const d = v > 180 ? v - 360 : v; return `${Number.isInteger(d) ? d : d.toFixed(2)}°`; };
+
+  function syncAlignControls() {
+    $('mu-cmp-offx').value = cmp.offX;
+    $('mu-cmp-offy').value = cmp.offY;
+    const base = ((Math.round(cmp.rot / 90) * 90) % 360 + 360) % 360;
+    let fine = cmp.rot - base;
+    if (fine > 180) fine -= 360;
+    if (fine < -180) fine += 360;
+    document.querySelectorAll('#cmp-rot90 button').forEach((b) => b.classList.toggle('on', Number(b.dataset.rot) === base));
+    $('cmp-rot-fine').value = fine.toFixed(2);
+    $('cmp-rot-fine-val').value = fine.toFixed(2);
+    const trimOk = cmp.kind === 'pdf' && !!app.state.boxes?.TrimBox && !!cmp.cmpBoxes?.boxes?.TrimBox;
+    $('cmp-trim').disabled = !trimOk;
+    $('cmp-trim').title = trimOk
+      ? 'Put the comparison file’s TrimBox on the reference TrimBox'
+      : 'Needs two PDFs (or .ai files) that both have a TrimBox';
+  }
+  const rotBase = () => ((Math.round(cmp.rot / 90) * 90) % 360 + 360) % 360;
+
+  // Manual moving by dragging the page: preview with a CSS transform of the
+  // comparison layer, apply on release.
+  function dragStart() {
+    if (!cmp.ref) return false;
+    cmp.dragging = true;
+    stopBlink();
+    drawCmpView();
+    $('mu-cmp-canvas').classList.add('dragging');
+    $('mu-diff').hidden = true;
+    $('mu-diff-regions').style.display = 'none';
+    $('mu-cmp-detail').hidden = true;
+    return true;
+  }
+  function dragMove(dx, dy) {
+    $('mu-cmp-canvas').style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+  function dragEnd(dx, dy, apply) {
+    cmp.dragging = false;
+    const c = $('mu-cmp-canvas');
+    c.style.transform = '';
+    c.classList.remove('dragging');
+    $('mu-diff-regions').style.display = '';
+    const z = app.state.zoom, pt2mm = 25.4 / 72;
+    if (apply && (dx || dy)) setAlignment({ rot: cmp.rot, offX: cmp.offX + dx / z * pt2mm, offY: cmp.offY + dy / z * pt2mm });
+    else { drawOverlay(); drawRegions(); }
+  }
+  function nudge(dxMm, dyMm) {
+    if (!cmp.ref) return;
+    setAlignment({ rot: cmp.rot, offX: cmp.offX + dxMm, offY: cmp.offY + dyMm });
+  }
+  const nudgeStep = () => Number($('cmp-step').value) || 0.1;
 
   // ── Detail at high zoom ───────────────────────────────────────────────────
   // When the comparison file is shown zoomed in further than the analysis
@@ -381,10 +623,11 @@ export function createCompare(app) {
     const screen = window.devicePixelRatio || 1;
     const zoom = app.state.zoom;
     const S = zoom * screen; // device px per reference pt
-    if (!cmp.active || cmp.view !== 'cmp' || !cmp.ref || S <= cmp.ref.s * 1.3) { el.hidden = true; return; }
+    // (With rotation the analysis raster is shown; no sharper detail.)
+    if (!cmp.active || cmp.view !== 'cmp' || !cmp.ref || S <= cmp.ref.s * 1.3 || rotated()) { el.hidden = true; return; }
     const V = app.visibleRect(0.05);
     if (!V) { el.hidden = true; return; }
-    const key = JSON.stringify([V, zoom, cmp.offX, cmp.offY, cmp.fit, cmp.invert, cmp.pagesAre, app.state.page, cmp.label]);
+    const key = JSON.stringify([V, zoom, cmp.offX, cmp.offY, cmp.rot, cmp.fit, cmp.invert, cmp.pagesAre, app.state.page, cmp.label]);
     if (cmp._detailKey === key && cmp._detail) { paintDetail(); return; }
     const visible = cmp.chans.filter(chanVisible);
     const planes = new Map(); // key → { data, W, H, start: [x, y] channel pt, q: px per channel pt }
@@ -701,7 +944,7 @@ export function createCompare(app) {
 
   function drawCmpView() {
     const canvas = $('mu-cmp-canvas');
-    if (!cmp.active || cmp.view !== 'cmp' || !cmp.ref) { canvas.hidden = true; return; }
+    if (!cmp.active || !(cmp.view === 'cmp' || cmp.dragging) || !cmp.ref) { canvas.hidden = true; return; }
     const { W, H } = cmp.ref;
     canvas.width = W; canvas.height = H;
     canvas.hidden = false;
@@ -807,6 +1050,7 @@ export function createCompare(app) {
   }
 
   function buildPanel() {
+    syncAlignControls();
     $('mu-cmp-file').textContent = cmp.label;
     $('mu-cmp-file').title = cmp.label;
     $('mu-cmp-note').textContent = cmp.note;
@@ -913,8 +1157,7 @@ export function createCompare(app) {
     $('mu-cmp-ignore')._segSync?.();
     $('mu-cmp-dpi').value = String(cmp.dpi);
     $('mu-cmp-fit').value = cmp.fit;
-    $('mu-cmp-offx').value = cmp.offX;
-    $('mu-cmp-offy').value = cmp.offY;
+    syncAlignControls();
     $('mu-cmp-pages').value = cmp.pagesAre;
     $('mu-cmp-invert').checked = cmp.invert;
     $('mu-cmp-diff').checked = cmp.showDiff;
@@ -957,6 +1200,27 @@ export function createCompare(app) {
   function toggle() { stopBlink(); setView(cmp.view === 'ref' ? 'cmp' : 'ref'); }
 
   // ── Events ────────────────────────────────────────────────────────────────
+  $('cmp-auto').addEventListener('click', runAuto);
+  $('cmp-trim').addEventListener('click', () => {
+    const a = trimAlignment();
+    if (!a) { setAlignMsg('Both files need a TrimBox for this.'); return; }
+    setAlignment(a);
+    setAlignMsg(`Trim boxes matched: ${fmtMm(a.offX)} / ${fmtMm(a.offY)} mm, ${fmtDeg(a.rot)}.`, true);
+  });
+  $('cmp-reset').addEventListener('click', () => { setAlignment({ rot: 0, offX: 0, offY: 0 }); setAlignMsg(''); });
+  document.querySelectorAll('#cmp-rot90 button').forEach((b) => b.addEventListener('click', () => {
+    setAlignment({ rot: Number(b.dataset.rot) + (Number($('cmp-rot-fine').value) || 0), offX: cmp.offX, offY: cmp.offY });
+  }));
+  const fineRot = (v) => setAlignment({ rot: rotBase() + Math.max(-45, Math.min(45, Number(v) || 0)), offX: cmp.offX, offY: cmp.offY });
+  $('cmp-rot-fine').addEventListener('input', (e) => { $('cmp-rot-fine-val').value = Number(e.target.value).toFixed(2); });
+  $('cmp-rot-fine').addEventListener('change', (e) => fineRot(e.target.value));
+  $('cmp-rot-fine-val').addEventListener('change', (e) => fineRot(e.target.value));
+  document.querySelectorAll('[data-nudge]').forEach((b) => b.addEventListener('click', () => {
+    const st = nudgeStep();
+    const [dx, dy] = { l: [-st, 0], r: [st, 0], u: [0, -st], d: [0, st] }[b.dataset.nudge];
+    nudge(dx, dy);
+  }));
+  $('cmp-drag').addEventListener('change', (e) => { cmp.dragMode = e.target.checked; app.onDragMode?.(cmp.dragMode); });
   $('mu-cmp-file-input').addEventListener('change', (e) => { load(e.target.files); e.target.value = ''; });
   $('mu-cmp-close').addEventListener('click', () => close(true));
   $('mu-cmp-view-ref').addEventListener('click', () => { stopBlink(); setView('ref'); });
@@ -975,9 +1239,7 @@ export function createCompare(app) {
   $('mu-cmp-dpi').addEventListener('change', (e) => { cmp.dpi = Number(e.target.value); refresh(); });
   $('mu-cmp-fit').addEventListener('change', (e) => { cmp.fit = e.target.value; if (cmp.ref) { align(); recompute(false); } });
   const offset = () => {
-    cmp.offX = Number($('mu-cmp-offx').value) || 0;
-    cmp.offY = Number($('mu-cmp-offy').value) || 0;
-    if (cmp.ref) { align(); recompute(false); }
+    setAlignment({ rot: cmp.rot, offX: Number($('mu-cmp-offx').value) || 0, offY: Number($('mu-cmp-offy').value) || 0 });
   };
   $('mu-cmp-offx').addEventListener('change', offset);
   $('mu-cmp-offy').addEventListener('change', offset);
@@ -1029,6 +1291,10 @@ export function createCompare(app) {
     // Current values, for "Save as my defaults".
     currentSettings() { return { threshold: cmp.threshold, smooth: cmp.smooth, ignore: cmp.ignore, dpi: cmp.dpi, fit: cmp.fit }; },
     close: () => close(true),
+    // Moving the comparison file by hand (drag on the page, or Alt + arrows).
+    get dragMode() { return cmp.active && !!cmp.dragMode && !!cmp.ref; },
+    dragStart, dragMove, dragEnd,
+    nudge: (dx, dy) => { if (cmp.active) nudge(dx * nudgeStep(), dy * nudgeStep()); },
     load,
   };
 }

@@ -21,6 +21,7 @@ const compare = createCompare({
   redraw: () => buildInks(),
   refreshProbe,
   defaults: () => settings.compare,
+  onDragMode: (on) => area.classList.toggle('movecmp', on),
   busy: (msg) => cmpMessage(msg, true),
   error: (msg) => { cmpMessage(msg); toast(msg, true); },
   onActive: (active) => {
@@ -28,7 +29,7 @@ const compare = createCompare({
     $('compare-dot').hidden = !active;
     $('compare-btn').classList.toggle('on', active);
     if (active) showTab('compare');
-    else showCmpDefaults();
+    else { showCmpDefaults(); area.classList.remove('movecmp'); $('cmp-drag').checked = false; }
   },
 });
 hooks.compare = compare;
@@ -155,8 +156,8 @@ const letter = (ch) => (e) => !e.altKey && e.key.toLowerCase() === ch;
 const plate = (e) => state.inks[Number(e.code.slice(5)) - 1];
 const has = () => !!state.plates;
 defineShortcuts([
-  ['Pages', '← / Page Up', 'Previous page', (e) => e.key === 'ArrowLeft' || e.key === 'PageUp', () => goto(state.page - 1)],
-  ['Pages', '→ / Page Down', 'Next page', (e) => e.key === 'ArrowRight' || e.key === 'PageDown', () => goto(state.page + 1)],
+  ['Pages', '← / Page Up', 'Previous page', (e) => (e.key === 'ArrowLeft' && !e.altKey) || e.key === 'PageUp', () => goto(state.page - 1)],
+  ['Pages', '→ / Page Down', 'Next page', (e) => (e.key === 'ArrowRight' && !e.altKey) || e.key === 'PageDown', () => goto(state.page + 1)],
   ['Zoom', '+', 'Zoom in', (e) => e.key === '+' || e.key === '=', () => zoomStep(1)],
   ['Zoom', '−', 'Zoom out', (e) => e.key === '-', () => zoomStep(-1)],
   ['Zoom', '0', 'Fit page', (e) => e.key === '0' && !e.altKey, () => fitZoom('fit')],
@@ -177,6 +178,8 @@ defineShortcuts([
   ['Compare', 'X', 'Reference ⇄ comparison', letter('x'), () => compare.toggleView()],
   ['Compare', 'N', 'Next difference', (e) => letter('n')(e) && !e.shiftKey, () => compare.nextRegion(1)],
   ['Compare', 'Shift + N', 'Previous difference', (e) => letter('n')(e) && e.shiftKey, () => compare.nextRegion(-1)],
+  ['Compare', 'Option / Alt + arrows', 'Move the comparison file one step', (e) => e.altKey && compare.active && /^Arrow/.test(e.key),
+    (e) => compare.nudge(...{ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key])],
   ['Help', '?', 'This overview', (e) => e.key === '?', openOverview],
 ]);
 window.addEventListener('keydown', (e) => {

@@ -20,7 +20,10 @@ Client-side prepress PDF viewer. Everything runs in the browser; PDFs are never 
   Mouse: ⌘/Ctrl + scroll (or trackpad pinch) zooms at the pointer.
 - Settings (gear) are stored in the browser (localStorage): plates and layers that are always
   hidden (name contains a word, e.g. “Stanz” or “Varnish”), start tool and zoom, last page per
-  file, TAC limit, comparison defaults. “Copy / Paste settings” moves them to another device.
+  file, TAC limit, comparison defaults.
+- Compare → Alignment: Auto-align (finds rotation and offset from the page content by phase
+  correlation), Match trim boxes (two PDFs), 90° steps and a fine angle, offset in mm, arrow
+  pad (or Option/Alt + arrows) and “Move by dragging the page”. “Copy / Paste settings” moves them to another device.
 
 ### Code
 
