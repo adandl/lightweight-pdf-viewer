@@ -1,4 +1,4 @@
-/* ── MuPDF separations prototype (mupdf.html) ─────────────────────────────── */
+/* ── MuPDF separations viewer (index.html) ─────────────────────────────── */
 #mu-app {
   display: grid;
   grid-template-rows: var(--toolbar-h) 1fr var(--status-h);
@@ -103,3 +103,107 @@
 #mu-layers label { display: contents; cursor: pointer; }
 #mu-layers input { margin: 0; accent-color: var(--accent); }
 #mu-boxes-overlay text { font-family: ui-monospace, Menlo, monospace; font-size: 10px; paint-order: stroke; stroke: rgba(0,0,0,.55); stroke-width: 2px; stroke-linejoin: round; }
+
+/* ── Compare ──────────────────────────────────────────────────────────────── */
+.mu-raster { image-rendering: pixelated; }
+#mu-cmp-canvas { background: #fff; }
+#mu-diff-regions .mu-region { fill: none; stroke: #ffd43b; stroke-width: 1.5; stroke-dasharray: 4 3; }
+#mu-diff-regions .mu-region-current { stroke: #ff922b; stroke-width: 3; stroke-dasharray: none; }
+#mu-compare-btn { cursor: pointer; }
+
+.mu-cmp-file {
+  font-size: 12px; color: var(--text); margin-bottom: 6px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mu-cmp-warn { color: #ffa94d; }
+.mu-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-bottom: 8px; }
+.mu-seg .btn { justify-content: center; min-height: 34px; }
+.mu-seg .btn:first-child { border-radius: var(--rs) 0 0 var(--rs); }
+.mu-seg .btn:last-child { border-radius: 0 var(--rs) var(--rs) 0; border-left: 0; }
+.mu-check { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 8px; cursor: pointer; }
+.mu-check input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
+.mu-legend { flex-basis: 100%; display: flex; flex-direction: column; gap: 1px; font-size: 10px; color: var(--text-dim); padding-left: 24px; }
+.mu-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.mu-leg-ref { background: rgb(230, 0, 90); }
+.mu-leg-cmp { background: rgb(0, 140, 255); }
+
+.mu-cmp-nav { display: grid; grid-template-columns: 40px 1fr 40px; gap: 6px; align-items: center; margin-bottom: 8px; }
+.mu-cmp-nav .btn { min-height: 34px; justify-content: center; font-size: 16px; }
+.mu-cmp-summary { font-size: 12px; text-align: center; color: #ff8787; }
+.mu-cmp-summary.mu-ok { color: #69db7c; }
+
+.mu-field { display: grid; grid-template-columns: 74px 1fr auto; gap: 6px; align-items: center; font-size: 12px; margin-bottom: 6px; }
+.mu-field > label { color: var(--text-muted); }
+.mu-field select, .mu-offset input {
+  grid-column: 2 / 4; min-height: 30px; min-width: 0; font: inherit; font-size: 12px;
+  background: var(--bg-active); color: var(--text); border: 1px solid var(--border); border-radius: var(--rs); padding: 2px 4px;
+}
+.mu-field input[type=range] { width: 100%; min-height: 30px; accent-color: var(--accent); margin: 0; }
+.mu-offset { grid-column: 2 / 4; display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+.mu-offset input { width: 60px; }
+
+.mu-panel-sub {
+  display: flex; justify-content: space-between; align-items: center; margin: 10px 0 2px;
+  font-size: 11px; font-weight: 600; color: var(--text-muted);
+}
+#mu-cmp-map, #mu-cmp-extra { list-style: none; }
+#mu-cmp-map li {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) minmax(0, 1.25fr) 38px; gap: 6px; align-items: center;
+  padding: 3px 0; font-size: 12px;
+}
+#mu-cmp-map .mu-val { text-align: right; }
+#mu-cmp-map li.mu-off { opacity: 0.45; }
+#mu-cmp-map .mu-name { cursor: default; }
+#mu-cmp-map select {
+  min-height: 30px; min-width: 0; font: inherit; font-size: 12px;
+  background: var(--bg-active); color: var(--text); border: 1px solid var(--border); border-radius: var(--rs); padding: 2px 4px;
+}
+#mu-cmp-extra li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 2px; font-size: 12px; }
+#mu-cmp-extra label { display: grid; grid-template-columns: 18px 14px minmax(0, 1fr); gap: 6px; align-items: center; cursor: pointer; min-width: 0; }
+#mu-cmp-extra input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.mu-val.mu-diff-val { color: #ff8787; }
+.mu-val.mu-ok { color: #69db7c; }
+
+/* iPad portrait: keep every toolbar button reachable (scrolls sideways if needed). */
+#mu-app .toolbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#mu-app .toolbar::-webkit-scrollbar { display: none; }
+#mu-app .toolbar .btn { flex-shrink: 0; }
+@media (max-width: 1100px) { #mu-app .app-title { display: none; } }
+
+/* PDF ⇄ TIFF switch (toolbar) and the label of the side that is shown */
+/* Floating over the page so it is always in reach (iPad: no toolbar scrolling). */
+#mu-swap-group {
+  position: fixed; z-index: 5; bottom: calc(var(--status-h) + 16px);
+  left: calc(260px + (100vw - 260px) / 2); transform: translateX(-50%);
+  display: flex; gap: 8px; padding: 6px; border-radius: 10px;
+  background: rgba(30, 32, 36, .92); border: 1px solid var(--border); box-shadow: 0 4px 18px rgba(0,0,0,.5);
+}
+#mu-swap-group[hidden] { display: none; }
+#mu-swap-group .btn { min-height: 44px; font-size: 14px; padding: 6px 14px; }
+@media (max-width: 700px) { #mu-swap-group { left: 50%; } }
+.btn.mu-swap { gap: 8px; min-width: 150px; justify-content: center; font-weight: 600; }
+.mu-swap span { color: var(--text-dim); }
+.mu-swap .mu-swap-arrow { color: var(--text-muted); }
+.mu-swap .mu-on { color: #fff; background: var(--accent); border-radius: 3px; padding: 1px 6px; }
+#mu-side-badge {
+  position: absolute; top: 8px; left: 8px; z-index: 2; pointer-events: none; line-height: 1.2;
+  background: rgba(20, 20, 24, .82); color: #fff; font-size: 12px; font-weight: 600;
+  padding: 4px 8px; border-radius: 4px; border-left: 3px solid var(--accent);
+  max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#mu-side-badge.mu-badge-cmp { border-left-color: #ff922b; }
+
+/* Magnifier (zoom to rectangle) */
+#mu-stage.mu-zoomtool #mu-canvas { touch-action: none; cursor: zoom-in; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+#mu-zoom-rect {
+  position: absolute; z-index: 3; pointer-events: none;
+  border: 2px dashed var(--accent); background: rgba(77, 171, 247, .15);
+}
+
+/* Sharp raster of the visible part at high zoom (positioned in page CSS px). */
+.mu-detail { position: absolute; pointer-events: none; }
+#mu-stage.mu-zoomtool.mu-zoomout #mu-canvas { cursor: zoom-out; }
+/* Hand tool (hold Space) */
+#mu-area.mu-pan, #mu-area.mu-pan #mu-canvas { cursor: grab !important; }
+#mu-area.mu-panning, #mu-area.mu-panning #mu-canvas { cursor: grabbing !important; }
+#mu-area.mu-pan { user-select: none; -webkit-user-select: none; }
