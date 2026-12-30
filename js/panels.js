@@ -3,7 +3,7 @@
 import { $, h, icon, css, pct, menu, on, emit, toast } from './util.js';
 import { settings, save } from './settings.js';
 import {
-  state, hooks, setInk, setAllInks, solo, isSolo, setLayers, resetToDefaults, readAt, sampleToPixel,
+  state, hooks, setInk, setAllInks, solo, setSolo, soloMode, setLayers, resetToDefaults, readAt, sampleToPixel,
   removeSample, clearSamples,
 } from './viewer.js';
 
@@ -66,9 +66,10 @@ export function buildInks() {
       h('span', { className: 'sw', style: { background: css(ink.rgb) } }),
       h('span', { className: 'nm', title: `${ink.name}: click to show only this plate`, onclick: () => solo(ink) }, ink.name, ink.rule && autoTag(ink.rule, 'plates')),
       h('span', { className: 'cov', title: 'Average coverage of this page' }, pct(ink.coverage), h('i', {}, h('b', { style: { width: `${Math.min(100, ink.coverage * 100)}%` } }))),
-      h('button', { className: `b solo${isSolo(ink) ? ' on' : ''}`, textContent: 'Solo', title: `Show only this plate${n < 9 ? ` (Alt+${n + 1})` : ''}`, onclick: () => solo(ink) }),
+      soloButton(ink, n),
       h('button', { className: 'b', title: 'More', 'aria-label': `More for ${ink.name}`, onclick: (e) => menu(e.currentTarget, [
-        ['Show only this plate', () => solo(ink)],
+        ['Show only this plate', () => setSolo(ink, 'colour')],
+        ['Show only this plate in greyscale', () => setSolo(ink, 'grey')],
         ink.rule
           ? [`Stop hiding “${ink.rule}” automatically`, () => { removeRule('hidePlates', ink.rule); }]
           : ['Always hide this plate', () => { addRule('hidePlates', ink.name); if (ink.enabled) setInk(ink, false); toast(`“${ink.name}” will be hidden in every file`); }],
@@ -76,7 +77,24 @@ export function buildInks() {
     ));
   });
   box.append(list);
-  box.append(h('p', { className: 'fine', style: { marginTop: '12px' } }, 'Coverage is the average over the rendered page. Keys 1–9 switch plates; Alt/Option + number shows a plate alone.'));
+  box.append(h('p', { className: 'fine', style: { marginTop: '12px' } }, 'Coverage is the average over the rendered page. Keys 1–9 switch plates; Solo and Alt/Option + number switch a plate alone in colour, then in greyscale, then back to all.'));
+}
+
+// Three-state Solo button: off → Solo (colour) → B/W (greyscale) → off.
+function soloButton(ink, n) {
+  const mode = soloMode(ink);
+  const key = n < 9 ? ` (Alt+${n + 1})` : '';
+  const title = {
+    off: `Show only this plate${key}`,
+    colour: `Solo in colour. Click for greyscale${key}`,
+    grey: `Solo in greyscale. Click to show all plates${key}`,
+  }[mode];
+  return h('button', {
+    className: `b solo${mode === 'off' ? '' : ' on'}${mode === 'grey' ? ' bw' : ''}`,
+    textContent: mode === 'grey' ? 'B/W' : 'Solo',
+    title, 'aria-label': `${title.split('.')[0]}: ${ink.name}`,
+    onclick: () => solo(ink),
+  });
 }
 
 export function addRule(list, word) {

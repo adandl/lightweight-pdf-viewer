@@ -171,7 +171,7 @@ defineShortcuts([
   ['Tools', 'Esc', 'Back to the hand', (e) => e.key === 'Escape', () => { closeMenu(); setTool('hand'); }],
   ['View', 'B', 'Page boxes', letter('b'), () => has() && setShowBoxes(!state.showBoxes)],
   ['View', '1 – 9', 'Show or hide plate 1–9', (e) => /^Digit[1-9]$/.test(e.code) && !e.altKey && !e.shiftKey, (e) => { const i = plate(e); if (i) setInk(i, !i.enabled); }],
-  ['View', 'Option / Alt + 1 – 9', 'Show one plate alone', (e) => /^Digit[1-9]$/.test(e.code) && e.altKey, (e) => { const i = plate(e); if (i) solo(i); }],
+  ['View', 'Option / Alt + 1 – 9', 'Plate alone: colour → greyscale → all', (e) => /^Digit[1-9]$/.test(e.code) && e.altKey, (e) => { const i = plate(e); if (i) solo(i); }],
   ['View', 'A', 'All plates on', letter('a'), () => setAllInks(true)],
   ['View', 'P', 'Side panel', letter('p'), togglePanel],
   ['Compare', 'C', 'Compare tab', letter('c'), () => showTab('compare')],

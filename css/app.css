@@ -135,6 +135,7 @@ ul.rows, ul.cmp-map { list-style: none; margin: 0; padding: 0; }
 .tag svg.i { width: 11px; height: 11px; }
 .b.solo { font-size: 11px; font-weight: 600; color: var(--mute); }
 .b.solo.on { color: #d9e6ff; }
+.b.solo.bw { color: #fff; background: linear-gradient(90deg, #2a2c31, #5a5e66); }
 .menu { position: fixed; z-index: 30; background: #24262b; border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); min-width: 220px; }
 .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 11px 12px; border-radius: 7px; cursor: pointer; }
 .menu button:hover { background: var(--hover); }

@@ -13,7 +13,7 @@ Client-side prepress PDF viewer. Everything runs in the browser; PDFs are never 
   for viewing and on either side of a comparison.
 - Toolbar: open, pages, tools (Hand H, Magnifier Z, Eyedropper D; hold Space for the hand),
   page boxes (B), zoom, Compare, keyboard shortcuts (?), settings, side panel (P).
-- Side panel tabs: **Inks** (show/hide, Solo, coverage, “Always hide this plate”), **Layers**,
+- Side panel tabs: **Inks** (show/hide, three-state Solo: colour → greyscale “B/W” → all, coverage, “Always hide this plate”), **Layers**,
   **Measure** (densitometer, pinned samples, TAC warning) and **Compare**. On narrow screens
   (iPad portrait, phones) the panel is a bottom sheet.
 - Touch: one finger does what the tool does, two fingers move and pinch-zoom in every tool.
