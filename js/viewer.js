@@ -29,6 +29,7 @@ export const state = {
   usage: 'View',  // optional-content usage; layer visibility is set in the Layers tab
   plates: null,   // { W, H, n, data }
   inks: [],       // [{ name, rgb, enabled, coverage, rule }] in channel order
+  soloGrey: false, // a solo plate is shown in greyscale (black ink) instead of its colour
   renderId: 0,
   showBoxes: false,
   layers: [],     // [{ index, name, visible, rule }]
@@ -180,13 +181,15 @@ export function composite() {
 function compositeInto(plates, ctx) {
   const { W, H, n, data } = plates;
   const active = [];
+  const grey = state.soloGrey && state.inks.filter((i) => i.enabled).length === 1;
   state.inks.forEach((ink, c) => {
     if (!ink.enabled) return;
+    const rgb = grey ? [0, 0, 0] : ink.rgb; // greyscale solo: the plate printed in black
     const lut = new Float32Array(256 * 3);
     for (let t = 0; t < 256; t++) {
-      lut[t * 3] = 1 - (t / 255) * (1 - ink.rgb[0]);
-      lut[t * 3 + 1] = 1 - (t / 255) * (1 - ink.rgb[1]);
-      lut[t * 3 + 2] = 1 - (t / 255) * (1 - ink.rgb[2]);
+      lut[t * 3] = 1 - (t / 255) * (1 - rgb[0]);
+      lut[t * 3 + 1] = 1 - (t / 255) * (1 - rgb[1]);
+      lut[t * 3 + 2] = 1 - (t / 255) * (1 - rgb[2]);
     }
     active.push([c, lut]);
   });
@@ -211,18 +214,25 @@ function inksChanged() {
   emit('inks');
   hooks.compare?.onInksToggled();
 }
-export function setInk(ink, on) { ink.enabled = on; inksChanged(); }
-export function setAllInks(on) { state.inks.forEach((i) => { i.enabled = on; }); inksChanged(); }
-// Show one plate alone; again on the same plate: back to all plates.
-export function solo(ink) {
-  const already = ink.enabled && state.inks.every((i) => i === ink || !i.enabled);
-  state.inks.forEach((i) => { i.enabled = already ? true : i === ink; });
+export function setInk(ink, on) { ink.enabled = on; state.soloGrey = false; inksChanged(); }
+export function setAllInks(on) { state.inks.forEach((i) => { i.enabled = on; }); state.soloGrey = false; inksChanged(); }
+export const isSolo = (ink) => ink.enabled && state.inks.filter((i) => i.enabled).length === 1 && state.inks.length > 1;
+// Solo mode of a plate: 'off', 'colour' (only this plate, in its colour) or 'grey'.
+export const soloMode = (ink) => (!isSolo(ink) ? 'off' : state.soloGrey ? 'grey' : 'colour');
+// Show one plate alone, in colour or in greyscale; mode 'off' = back to all plates.
+export function setSolo(ink, mode) {
+  state.inks.forEach((i) => { i.enabled = mode === 'off' ? true : i === ink; });
+  state.soloGrey = mode === 'grey';
   inksChanged();
 }
-export const isSolo = (ink) => ink.enabled && state.inks.filter((i) => i.enabled).length === 1 && state.inks.length > 1;
+// Three-state button: off → solo (colour) → solo greyscale → off.
+export function solo(ink) {
+  setSolo(ink, { off: 'colour', colour: 'grey', grey: 'off' }[soloMode(ink)]);
+}
 // Back to the user's defaults: everything on except the "always hide" plates and layers.
 export async function resetToDefaults() {
   state.inks.forEach((i) => { i.rule = ruleFor(i.name, settings.hidePlates); i.enabled = !i.rule; });
+  state.soloGrey = false;
   inksChanged();
   const changes = [];
   for (const l of state.layers) {

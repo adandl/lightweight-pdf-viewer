@@ -927,7 +927,7 @@ export function createCompare(app) {
     for (const [ink, key] of cmp.mapping) {
       if (key === ch.key) {
         const i = app.state.inks.find((x) => x.name === ink);
-        if (i) return i.rgb;
+        if (i) return app.state.soloGrey && i.enabled && app.state.inks.filter((x) => x.enabled).length === 1 ? [0, 0, 0] : i.rgb;
       }
     }
     if (ch.rgb) return ch.rgb;
