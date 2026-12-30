@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF viewer UI draft</title>
+<meta name="claude:search" content="Clickable mock-up of a redesigned prepress PDF viewer for print separations. Toggle ink plates and layers, switch between hand, magnifier and eyedropper tools, compare against a second file, and set remembered defaults. Dark workstation layout with a toolbar, a page canvas and a tabbed side panel, plus a German analysis page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a shipped prepress tool, calm, dense, precise
+   IDEA a print-shop proof station: neutral grey surround so colours are judged fairly, plates as physical inks
+   PICTURE the page itself, large, with real plates you can switch, measure and compare
+   COLOUR graphite chrome, neutral mid-grey surround, one signal blue for the active tool; ink colours are the only other colour
+   TYPE Inter throughout, tabular figures for measurements
+   LAYOUT laptop: toolbar on top, canvas, tabbed panel right; iPad portrait and phone: panel becomes a bottom sheet, tools stay visible */
+:root{color-scheme:dark;--bg:#16171a;--bar:#1c1d21;--panel:#1e1f23;--raise:#26282d;--hover:#2d3036;--line:#30333a;--surround:#3a3b3f;--ink:#eceef1;--mute:#a0a5ae;--dim:#6f7580;--acc:#4d8dff;--accbg:#233a63;--warn:#ffb020;--red:#ff4d4f;--blue:#3d8bff;--r:8px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.draft{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:6px 16px;background:#2b2210;color:#ffd58a;font-size:13px;border-bottom:1px solid #4a3a16}
+.draft a{color:#fff;font-weight:600}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;flex:1;min-height:0}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--line)}
+.grp{display:flex;align-items:center;gap:4px}
+.sep{width:1px;height:28px;background:var(--line);margin:0 2px}
+.sp{flex:1}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:40px;height:40px;padding:0 10px;border:1px solid transparent;border-radius:var(--r);background:transparent;position:relative;white-space:nowrap}
+.b:hover{background:var(--hover)}
+.b:focus-visible,.tab:focus-visible,.chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.b:disabled{opacity:.35;cursor:default;background:transparent}
+.b.on{background:var(--accbg);color:#d9e6ff;border-color:#36578f}
+.b.pri{background:var(--acc);color:#fff}
+.b.pri:hover{background:#3b7cf0}
+.b.out{border-color:var(--line)}
+.b kbd{position:absolute;right:3px;bottom:2px;font:600 9px/1 Inter,sans-serif;color:var(--dim);background:none;border:0;padding:0}
+.b.on kbd{color:#9db8ea}
+.seg{display:flex;background:#141518;border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
+.seg .b{height:38px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;max-width:260px}
+.logo{display:grid;grid-template-columns:1fr 1fr;width:22px;height:22px;border-radius:5px;overflow:hidden;flex:none}
+.logo i:nth-child(1){background:#00a0e3}.logo i:nth-child(2){background:#e6007e}.logo i:nth-child(3){background:#ffed00}.logo i:nth-child(4){background:#1d1d1b;outline:1px solid #555}
+.fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--mute)}
+.num{font-variant-numeric:tabular-nums;min-width:56px;text-align:center;color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+main.closed{grid-template-columns:minmax(0,1fr) 0}
+#area{position:relative;overflow:auto;background:var(--surround);display:flex;touch-action:none;overscroll-behavior:contain}
+#stage{margin:auto;padding:48px;line-height:0}
+#page{display:block;box-shadow:0 2px 18px rgba(0,0,0,.45);background:#fff}
+#area.hand{cursor:grab}#area.panning{cursor:grabbing}#area.zoom{cursor:zoom-in}#area.zoom.out{cursor:zoom-out}#area.drop{cursor:crosshair}
+.cv{position:relative;display:grid;min-height:0}
+.pill{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;background:rgba(22,23,26,.92);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.4);z-index:3}
+.pill .b{height:40px}
+#toast{position:fixed;left:50%;top:76px;transform:translate(-50%,-10px);background:#0f1012;border:1px solid var(--line);padding:10px 14px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+aside{display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);min-height:0;overflow:hidden}
+.grip{display:none}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);padding:0 6px}
+.tab{height:46px;border:0;background:none;color:var(--mute);font-weight:500;border-bottom:2px solid transparent;display:flex;align-items:center;justify-content:center;gap:6px}
+.tab.on{color:var(--ink);border-bottom-color:var(--acc)}
+.tab .dot{width:7px;height:7px;border-radius:50%;background:var(--acc)}
+.body{overflow:auto;padding:12px 14px 24px;flex:1}
+.hd{display:flex;align-items:center;gap:8px;margin:4px 0 10px}
+.hd h3{font-size:13px;font-weight:600;margin:0;flex:1}
+.sub{font-size:13px;color:var(--mute);margin:0 0 10px}
+.lnk{background:none;border:0;color:var(--acc);padding:8px 6px;font-weight:500;border-radius:6px}
+.lnk:hover{background:var(--hover)}
+ul.rows{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:40px 18px minmax(0,1fr) 64px 40px 32px;align-items:center;gap:6px;min-height:46px;border-bottom:1px solid #26282d}
+.row.lyr{grid-template-columns:40px minmax(0,1fr) 32px}
+.row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.row.off .nm,.row.off .cov{color:var(--dim)}
+.row .b{min-width:36px;height:36px;padding:0}
+.sw{width:18px;height:18px;border-radius:4px;border:1px solid rgba(255,255,255,.15)}
+.cov{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.cov i{display:block;height:4px;border-radius:2px;background:#3a3d44;margin-top:3px;overflow:hidden}
+.cov i b{display:block;height:100%;background:#8e95a1}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#ffd58a;background:#3a2e12;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+.solo{font-size:11px;font-weight:600;color:var(--mute)}
+.b.solo.on{color:#d9e6ff}
+.menu{position:fixed;z-index:30;background:#24262b;border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.5);min-width:220px}
+.menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:11px 12px;border-radius:7px}
+.menu button:hover{background:var(--hover)}
+.card{background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.live .r{display:grid;grid-template-columns:18px minmax(0,1fr) 90px 52px;gap:8px;align-items:center;min-height:26px;font-variant-numeric:tabular-nums}
+.live .r span:last-child{text-align:right}
+.live .bar2{height:6px;border-radius:3px;background:#34373d;overflow:hidden}
+.live .bar2 b{display:block;height:100%}
+.tac{display:flex;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-weight:600}
+.tac.hot{color:var(--warn)}
+.smp{display:grid;grid-template-columns:26px minmax(0,1fr) 36px;gap:8px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.badge{width:24px;height:24px;border-radius:50%;background:#fff;color:#000;font-weight:700;font-size:12px;display:grid;place-items:center}
+.vals{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.vals b{color:var(--ink);font-weight:500}
+.empty{border:1.5px dashed #464a52;border-radius:12px;padding:22px 16px;text-align:center;color:var(--mute)}
+.empty strong{display:block;color:var(--ink);font-size:15px;margin-bottom:6px}
+.empty .b{margin-top:10px}
+.fld{display:grid;grid-template-columns:96px minmax(0,1fr) 52px;align-items:center;gap:10px;min-height:44px}
+.fld .segs{grid-column:2/4}
+.segs button{white-space:nowrap}
+.fld output{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+select,input[type=number],input[type=text]{background:#141518;border:1px solid var(--line);border-radius:8px;height:40px;padding:0 10px;font-size:16px;width:100%}
+.segs{display:flex;background:#141518;border:1px solid var(--line);border-radius:9px;padding:2px}
+.segs button{flex:1;border:0;background:none;height:34px;border-radius:7px;color:var(--mute);font-size:13px}
+.segs button.on{background:var(--hover);color:var(--ink)}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.sw2{appearance:none;width:44px;height:26px;border-radius:13px;background:#444851;position:relative;flex:none;cursor:pointer;transition:.15s}
+.sw2::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}
+.sw2:checked{background:var(--acc)}.sw2:checked::after{left:21px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mute);margin:2px 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.nav3{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center;gap:6px;margin:6px 0 4px}
+details{border-top:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;font-size:13px}
+.map{display:grid;grid-template-columns:18px 1fr 1fr;gap:8px;align-items:center;min-height:44px}
+.map select{height:36px;font-size:14px}
+.status{display:flex;gap:16px;align-items:center;padding:0 12px;height:30px;background:var(--bar);border-top:1px solid var(--line);font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.status a{color:var(--mute)}
+.status .rd b{color:var(--ink);font-weight:500;margin-right:8px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100% - 40px);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.dh{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
+.dh h2{margin:0;font-size:18px;flex:1}
+.db{padding:6px 18px 18px}
+.db h4{font-size:13px;margin:18px 0 4px;color:var(--mute);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 4px 0 12px;border-radius:16px;background:var(--raise);border:1px solid var(--line)}
+.chip button{border:0;background:none;width:28px;height:28px;border-radius:50%;color:var(--mute)}
+.chip button:hover{background:var(--hover);color:var(--ink)}
+.add{display:flex;gap:6px}
+.add input{flex:1}
+.fine{font-size:12px;color:var(--dim)}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 28px}
+.k{display:flex;justify-content:space-between;gap:12px;min-height:34px;align-items:center;border-bottom:1px solid #26282d}
+.k span:first-child{color:var(--mute)}
+kbd{font:600 12px Inter,sans-serif;background:#2a2c31;border:1px solid #3a3d44;border-bottom-width:2px;border-radius:5px;padding:2px 7px;color:var(--ink);white-space:nowrap}
+.new{font-size:10px;font-weight:700;color:#7fe0a3;margin-left:6px}
+#notes{flex:1;min-height:0;overflow:auto;background:#f6f6f4;color:#1b1c1e}
+#notes .w{max-width:900px;margin:0 auto;padding:clamp(24px,4vw,56px) max(4vw,16px) 80px}
+#notes h1{font-size:clamp(28px,4vw,40px);line-height:1.08;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+#notes h2{font-size:21px;margin:38px 0 10px;letter-spacing:-.01em}
+#notes p,#notes li{font-size:16px;max-width:70ch}
+#notes .lead{font-size:18px;color:#3b3d42}
+#notes table{border-collapse:collapse;width:100%;font-size:14px}
+#notes th,#notes td{text-align:left;padding:9px 10px;border-bottom:1px solid #dcdcd8;vertical-align:top}
+#notes th{font-weight:600;border-bottom:2px solid #1b1c1e}
+#notes .scroll{overflow-x:auto}
+#notes code{background:#e8e8e4;padding:1px 5px;border-radius:4px;font-size:14px}
+#notes .n{color:#0a7d3f;font-weight:600}
+#notes a.back{display:inline-flex;align-items:center;height:44px;padding:0 16px;border-radius:10px;background:#1b1c1e;color:#fff;text-decoration:none;font-weight:600}
+@media (hover:none){.b kbd{display:none}}
+@media (max-width:1100px){.fname{display:none}.zlbl{display:none}}
+@media (max-width:860px){
+ main,main.closed{grid-template-columns:minmax(0,1fr)}
+ aside{position:fixed;left:0;right:0;bottom:0;height:46%;border-left:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;z-index:10;box-shadow:0 -10px 30px rgba(0,0,0,.4);transition:transform .25s}
+ main.closed aside{transform:translateY(calc(100% - 64px))}
+ .grip{display:block;width:40px;height:5px;border-radius:3px;background:#555a63;margin:8px auto 2px;border:0;padding:0}
+ .status .lic,.status .ps{display:none}
+ .pill{top:12px;bottom:auto}
+ main:not(.closed) #stage{padding-bottom:calc(46vh + 24px)}
+}
+@media (max-width:600px){
+ .bar{flex-wrap:wrap;gap:6px;padding:6px 8px}
+ .logo,.bsep,.sp,#keysBtn,#zin,#zout,.zval{display:none}
+ .grp>.b,.grp>.num{flex:none}
+ .tools{order:5;flex:1 1 auto}
+ .tools .seg{flex:1}.tools .seg .b{flex:1}
+ .zoomg{order:6}
+ .draft{font-size:12px;padding:4px 10px}
+ .status .cur{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="draft"><span>UI draft with sample artwork: everything is clickable, nothing is real yet.</span><a href="#notes" id="notesLink">Analyse und Begründung lesen</a></div>
+
+<div id="app">
+ <header class="bar">
+  <div class="grp brand"><span class="logo"><i></i><i></i><i></i><i></i></span>
+   <button class="b out" id="open" title="Open PDF (or drop it on the page)"><svg class="i"><use href="#i-open"/></svg><span>Open</span></button>
+   <span class="fname" id="fname">Alpine_Tea_Carton.pdf</span></div>
+  <div class="sep bsep"></div>
+  <div class="grp"><button class="b" id="prev" title="Previous page (←)"><svg class="i"><use href="#i-left"/></svg></button><span class="num" id="pg">1 / 2</span><button class="b" id="next" title="Next page (→)"><svg class="i"><use href="#i-right"/></svg></button></div>
+  <div class="sep bsep"></div>
+  <div class="grp tools"><div class="seg" role="radiogroup" aria-label="Tool">
+   <button class="b" data-tool="hand" title="Hand: drag to move the page (H, or hold Space)"><svg class="i"><use href="#i-hand"/></svg><kbd>H</kbd></button>
+   <button class="b" data-tool="zoom" title="Magnifier: click to zoom in, drag a rectangle; Option/Ctrl+click zooms out (Z)"><svg class="i"><use href="#i-zoom"/></svg><kbd>Z</kbd></button>
+   <button class="b" data-tool="drop" title="Eyedropper: tap to pin a measurement (D)"><svg class="i"><use href="#i-drop"/></svg><kbd>D</kbd></button>
+  </div><button class="b" id="boxes" title="Page boxes: trim and bleed (B)"><svg class="i"><use href="#i-box"/></svg><kbd>B</kbd></button></div>
+  <div class="grp zoomg"><button class="b" id="zout" title="Zoom out (−)"><svg class="i"><use href="#i-minus"/></svg></button><span class="num zval" id="zv">100 %</span><button class="b" id="zin" title="Zoom in (+)"><svg class="i"><use href="#i-plus"/></svg></button><button class="b out" id="fit" title="Fit page (0)">Fit</button></div>
+  <div class="sp"></div>
+  <div class="grp">
+   <button class="b out" id="cmpBtn" title="Compare with another PDF or RIP TIFFs (C)"><svg class="i"><use href="#i-cmp"/></svg><span class="zlbl">Compare</span><kbd>C</kbd></button>
+   <button class="b" id="keysBtn" title="Keyboard shortcuts (?)"><svg class="i"><use href="#i-key"/></svg></button>
+   <button class="b" id="setBtn" title="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
+   <button class="b" id="panelBtn" title="Show or hide the side panel (P)"><svg class="i"><use href="#i-panel"/></svg></button>
+  </div>
+ </header>
+ <main id="main">
+  <div class="cv"><div id="area"><div id="stage"><svg id="page" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+   <div class="pill" id="pill" hidden>
+    <div class="seg"><button class="b" id="vRef" title="Show reference (X toggles)">Reference</button><button class="b" id="vCmp" title="Show comparison (X toggles)">Comparison</button></div>
+    <button class="b out" id="blink" title="Switch back and forth automatically">Blink</button>
+   </div>
+  </div>
+  <aside id="aside">
+   <button class="grip" id="grip" aria-label="Expand or collapse panel"></button>
+   <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="inks">Inks</button><button class="tab" data-tab="layers">Layers</button><button class="tab" data-tab="measure">Measure</button><button class="tab" data-tab="compare">Compare</button>
+   </nav>
+   <div class="body" id="tb-inks"></div>
+   <div class="body" id="tb-layers"></div>
+   <div class="body" id="tb-measure"></div>
+   <div class="body" id="tb-compare"></div>
+  </aside>
+ </main>
+ <footer class="status"><span class="cur" id="cur">x – y – mm</span><span class="rd" id="rd">Move over the page to measure</span><span class="sp"></span><span class="ps" id="ps"></span><span class="lic">MuPDF (AGPL-3.0) · <a href="https://github.com/adandl/lightweight-pdf-viewer">source</a></span></footer>
+</div>
+
+<div id="notes" hidden><div class="w">
+ <p><a class="back" href="#app">Zurück zum Entwurf</a></p>
+ <h1>UI-Entwurf: Was der Viewer heute kann, was stört und was sich ändert</h1>
+ <p class="lead">Alle Funktionen von heute bleiben. Neu sind die geordnete Oberfläche (Werkzeugleiste, Seitenpanel mit Tabs), gespeicherte Einstellungen, sichtbare Werkzeuge und eine Shortcut-Übersicht. Erst wenn du den Entwurf freigibst, baue ich die App um.</p>
+ <h2>Funktionen heute und im Entwurf</h2>
+ <div class="scroll"><table>
+  <tr><th>Bereich</th><th>Heute</th><th>Im Entwurf</th></tr>
+  <tr><td>Datei</td><td>Open PDF, Drag &amp; Drop, <code>?file=</code></td><td>gleich, Dateiname sichtbar in der Leiste</td></tr>
+  <tr><td>Seiten</td><td>‹ › und ← → / PageUp/Down</td><td>gleich</td></tr>
+  <tr><td>Zoom</td><td>− + Fit, Lupe (Z) mit Rechteck, bis 6400 %</td><td>gleich, <span class="n">neu:</span> Pinch auf iPad/Trackpad und Ctrl/⌘ + Mausrad</td></tr>
+  <tr><td>Hand</td><td>nur Leertaste halten (unsichtbar, am iPad nicht nutzbar)</td><td>eigenes Werkzeug in der Leiste (H), Leertaste bleibt</td></tr>
+  <tr><td>Separationen</td><td>Checkbox je Platte, Klick auf Namen = Solo (versteckt), Deckung %, All/None</td><td>große Augen-Schalter, sichtbarer Solo-Knopf, Deckungsbalken, <span class="n">neu:</span> Ziffern 1–9 schalten Platten, „Immer ausblenden“ im ⋯-Menü</td></tr>
+  <tr><td>Ebenen</td><td>Checkbox je Ebene, All/None</td><td>gleich, plus „Immer ausblenden“</td></tr>
+  <tr><td>Densitometer</td><td>Werte beim Überfahren, eigenes Panel unten in der Seitenleiste</td><td>Tab „Measure“ plus Kurzanzeige in der Statusleiste, <span class="n">neu:</span> Warnung ab TAC-Grenze</td></tr>
+  <tr><td>Pipette &amp; Samples</td><td>D, Messpunkte anheften, Liste, Clear</td><td>gleich, im Tab „Measure“, einzelne Punkte löschbar</td></tr>
+  <tr><td>Seitenboxen</td><td>Boxes (B)</td><td>gleich, als Symbol-Schalter</td></tr>
+  <tr><td>Vergleich</td><td>Compare… öffnet sofort die Dateiauswahl, 9 Felder im Panel, Plattenzuordnung, Referenz/Vergleich (X), Blink, Unterschiede (N / Shift+N)</td><td>eigener Tab mit Erklärung und Ablagefläche, Felder gruppiert (Empfindlichkeit, Ausrichtung, Zuordnung), <span class="n">neu:</span> „Als meine Standardwerte speichern“, Shortcut C</td></tr>
+  <tr><td>Einstellungen</td><td>keine, alles beim Neuladen weg</td><td><span class="n">neu:</span> Zahnrad-Dialog, im Browser gespeichert (localStorage), Export/Import</td></tr>
+  <tr><td>Shortcuts</td><td>nur in Tooltips</td><td><span class="n">neu:</span> Übersicht (? oder Tastatur-Symbol), Tastenbuchstaben auf den Knöpfen</td></tr>
+ </table></div>
+ <h2>Was heute stört</h2>
+ <ul>
+  <li>Die Hand gibt es nur über die Leertaste. Am iPad ohne Tastatur fehlt sie, und Lupe oder Pipette blockieren dort das Verschieben.</li>
+  <li>Shortcuts stehen nur in Tooltips, und Tooltips gibt es auf Touch-Geräten nicht.</li>
+  <li>Nichts wird gespeichert: Stanze, Lack oder technische Ebenen muss man bei jeder Datei neu ausschalten, Vergleichswerte springen zurück.</li>
+  <li>Die Seitenleiste stapelt fünf Bereiche untereinander. Ist der Vergleich offen, rutschen Separationen und Densitometer weit nach unten.</li>
+  <li>Solo per Klick auf den Namen ist versteckt; die kleinen Checkboxen sind am iPad schwer zu treffen.</li>
+  <li>Kein Pinch-Zoom und kein Zoom per Mausrad/Trackpad.</li>
+  <li>Unter 700 px Breite wird die Seitenleiste ein Streifen über der Seite, die Werkzeugleiste scrollt seitlich.</li>
+  <li>Im Code: rund 100 ungenutzte CSS-Regeln vom alten PDF.js-Viewer, zwei große Dateien (880 und 1020 Zeilen) mit gemeinsamem globalem Zustand, Tastenkürzel an mehreren Stellen fest verdrahtet.</li>
+ </ul>
+ <h2>Plan für den Umbau (Phase 2, nach deiner Freigabe)</h2>
+ <ul>
+  <li>Weiter ohne Framework und ohne Build-Schritt: einfache JavaScript-Module, läuft wie bisher direkt auf GitHub Pages.</li>
+  <li>Aufteilung: <code>settings.js</code> (Speichern, Versionsnummer, Export/Import), <code>shortcuts.js</code> (eine Liste für Tasten, Tooltips und Übersicht), <code>tools/</code> (Hand, Lupe, Pipette, Pinch), <code>panels/</code> (Inks, Layers, Measure, Compare), Rendering und Vergleich wie bisher.</li>
+  <li>CSS neu mit Farb- und Größen-Variablen; das alte <code>style.css</code> fällt weg.</li>
+  <li>Rendering, MuPDF-Build und TIFF-Leser bleiben unverändert.</li>
+ </ul>
+ <h2>Offene Fragen an dich</h2>
+ <ul>
+  <li>Oberfläche auf Englisch lassen oder Deutsch (oder umschaltbar)?</li>
+  <li>Reicht für „immer ausblenden“ ein Namensteil (z. B. „Stanz“ trifft „Stanze“ und „Stanzform“)?</li>
+  <li>Soll die Hand das Standard-Werkzeug beim Öffnen sein?</li>
+  <li>Seiten-Miniaturen für mehrseitige PDFs gewünscht?</li>
+ </ul>
+ <p><a class="back" href="#app">Zurück zum Entwurf</a></p>
+</div></div>
+
+<dialog id="dlgSet"><div class="dh"><h2>Settings</h2><button class="b" data-close title="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="db" id="setBody"></div></dialog>
+<dialog id="dlgKeys"><div class="dh"><h2>Keyboard shortcuts</h2><button class="b" data-close title="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="db"><p class="fine">Shortcuts marked <span class="new">NEW</span> are proposed in this draft. On iPad: drag with one finger in the hand tool, pinch to zoom.</p><div class="keys" id="keysBody"></div></div></dialog>
+<div id="toast" role="status"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+ <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+ <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+ <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12m0-1V4.5a1.5 1.5 0 0 1 3 0V12m0-6.5a1.5 1.5 0 0 1 3 0V13m0-4.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.9-2.6L4.3 15a1.6 1.6 0 0 1 2.5-2l1.2 1.4"/></symbol>
+ <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/></symbol>
+ <symbol id="i-drop" viewBox="0 0 24 24"><path d="M14.5 6.5l3 3M19.6 4.4a2.1 2.1 0 0 0-3 0L14 7l3 3 2.6-2.6a2.1 2.1 0 0 0 0-3zM15.5 8.5L6 18l-2 2 .5-2.5L14 8"/></symbol>
+ <symbol id="i-box" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 2.5"/><rect x="7" y="7" width="10" height="10"/></symbol>
+ <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+ <symbol id="i-cmp" viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="14" rx="1"/><rect x="13" y="5" width="8" height="14" rx="1"/><path d="M7 9v6M17 9v6"/></symbol>
+ <symbol id="i-key" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h1M9 10h1M12 10h1M15 10h1M18 10h0M7 14h10"/></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+ <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+ <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+ <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MMPX = 96 / 25.4;
+const BLEED = 3;
+
+// ── Sample document ──────────────────────────────────────────────────────────
+const INKS = [
+  { id: 'Y', name: 'Yellow', rgb: '#ffed00' }, { id: 'M', name: 'Magenta', rgb: '#e6007e' },
+  { id: 'C', name: 'Cyan', rgb: '#00a0e3' }, { id: 'P', name: 'PANTONE 185 C', rgb: '#e4002b' },
+  { id: 'K', name: 'Black', rgb: '#1d1d1b' }, { id: 'V', name: 'Varnish', rgb: '#b9a8ff', tech: true },
+  { id: 'D', name: 'Die cut (Stanze)', rgb: '#14a44d', tech: true },
+];
+const LAYERS = ['Artwork', 'Text', 'Barcode', 'Die cut', 'Technical info'];
+const R = (ink, layer, x, y, w, h, t = 1, only) => ({ ink, layer, k: 'r', x, y, w, h, t, only });
+const C = (ink, layer, cx, cy, r, t = 1) => ({ ink, layer, k: 'c', cx, cy, r, t });
+const T = (ink, layer, x, y, size, text, w, only, weight = 700) => ({ ink, layer, k: 't', x, y, size, text, w, t: 1, only, weight });
+function page1() {
+  const s = [
+    R('C', 'Artwork', -3, -3, 226, 64, 0.55), R('Y', 'Artwork', -3, -3, 226, 64, 0.9),
+    C('Y', 'Artwork', 55, 150, 80, 0.75), C('C', 'Artwork', 175, 165, 90, 0.5), C('Y', 'Artwork', 175, 165, 90, 0.35),
+    R('P', 'Artwork', -3, 61, 226, 4, 1, 'ref'), C('P', 'Artwork', 30, 30, 15),
+    R('V', 'Artwork', 70, 74, 80, 52),
+  ];
+  for (let i = 0; i < 9; i++) s.push(C('M', 'Artwork', 82 + (i % 3) * 26 + (i % 2) * 6, 86 + Math.floor(i / 3) * 14, 4.2, 0.85), C('Y', 'Artwork', 82 + (i % 3) * 26 + (i % 2) * 6, 86 + Math.floor(i / 3) * 14, 1.6));
+  s.push(
+    T('K', 'Text', 54, 30, 13, 'Alpine Herb Tea', 112, 'ref'), T('K', 'Text', 54, 30, 13, 'Alpine Herbal Tea', 124, 'cmp'),
+    T('K', 'Text', 54, 42, 5.5, '20 tea bags · organic', 60, null, 500),
+    T('K', 'Technical info', 4, 147, 2.6, 'Job 4711 · proof 2 · 2026-12-10', 46, null, 500),
+  );
+  const bars = [1, 2, 1, 3, 1, 1, 2, 3, 1, 2, 2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 1, 2, 3, 1];
+  let x = 168;
+  bars.forEach((b, i) => { if (i % 2 === 0) s.push(R('K', 'Barcode', x, 108, b * 0.55, 26)); x += b * 0.55 + 0.45; });
+  // the comparison file has the barcode shifted by 2.5 mm
+  s.filter((q) => q.layer === 'Barcode').forEach((q) => { s.push({ ...q, x: q.x + 2.5, only: 'cmp' }); q.only = 'ref'; });
+  for (const [x1, y1, w, h] of [[0, 0, 220, 0.4], [0, 149.6, 220, 0.4], [0, 0, 0.4, 150], [219.6, 0, 0.4, 150]]) s.push(R('D', 'Die cut', x1, y1, w, h));
+  for (let y = 0; y < 150; y += 4) { s.push(R('D', 'Die cut', 50, y, 0.35, 2.2), R('D', 'Die cut', 160, y, 0.35, 2.2)); }
+  return { w: 220, h: 150, s, diffs: [[52, 19, 130, 15, 'ref'], [0, 60, 220, 6, 'ref'], [166, 106, 34, 30, 'cmp']] };
+}
+function page2() {
+  const s = [R('C', 'Artwork', -3, -3, 226, 22, 0.8), C('P', 'Artwork', 200, 10, 7), R('Y', 'Artwork', -3, 128, 226, 25, 0.4),
+    T('K', 'Text', 14, 40, 7, 'Ingredients', 50), T('K', 'Text', 14, 50, 4, 'Peppermint, lemon balm, sage', 70, null, 500),
+    T('K', 'Text', 120, 40, 7, 'Zutaten', 36), T('K', 'Text', 120, 50, 4, 'Pfefferminze, Melisse, Salbei', 70, null, 500),
+    T('K', 'Technical info', 4, 147, 2.6, 'Job 4711 · back', 26, null, 500)];
+  for (let i = 0; i < 6; i++) s.push(R('K', 'Text', 14, 62 + i * 9, 92, 0.3), R('K', 'Text', 14, 64 + i * 9, 40 + (i * 13) % 40, 3, 0.85));
+  for (const [x1, y1, w, h] of [[0, 0, 220, 0.4], [0, 149.6, 220, 0.4], [0, 0, 0.4, 150], [219.6, 0, 0.4, 150]]) s.push(R('D', 'Die cut', x1, y1, w, h));
+  return { w: 220, h: 150, s, diffs: [] };
+}
+const PAGES = [page1(), page2()];
+
+// ── Settings (persisted) ─────────────────────────────────────────────────────
+const KEY = 'lpv.settings.v1';
+const DEFAULTS = { v: 1, hidePlates: ['Die cut', 'Stanz', 'Varnish'], hideLayers: ['Technical info'], defaultTool: 'hand', openZoom: 'fit', tacLimit: 300, rememberPage: true, showAutoHidden: true, compare: { threshold: 10, smooth: 1, ignore: 0, dpi: 150, fit: 'size' } };
+let settings;
+try { settings = { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { settings = structuredClone(DEFAULTS); }
+function save(msg) { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* storage blocked */ } if (msg) toast(msg); }
+const ruleFor = (name, list) => list.find((r) => name.toLowerCase().includes(r.toLowerCase()));
+
+// ── State ────────────────────────────────────────────────────────────────────
+const st = { page: 0, zoom: 1, tool: settings.defaultTool, space: false, boxes: false, tab: 'inks', panel: true,
+  inks: INKS.map((i) => ({ ...i, on: true, rule: null })), layers: LAYERS.map((n) => ({ name: n, on: true, rule: null })),
+  samples: [], live: null, cmp: null };
+function applyRules() {
+  st.inks.forEach((i) => { i.rule = ruleFor(i.name, settings.hidePlates) || null; i.on = !i.rule; });
+  st.layers.forEach((l) => { l.rule = ruleFor(l.name, settings.hideLayers) || null; l.on = !l.rule; });
+}
+applyRules();
+
+// ── Geometry & measurement ───────────────────────────────────────────────────
+const inside = (q, x, y) => q.k === 'c' ? (x - q.cx) ** 2 + (y - q.cy) ** 2 <= q.r * q.r
+  : q.k === 'r' ? x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h
+  : x >= q.x && x <= q.x + q.w && y >= q.y - q.size * 0.75 && y <= q.y + q.size * 0.2;
+const side = () => (st.cmp && st.cmp.view === 'cmp' ? 'cmp' : 'ref');
+const shapes = (p, sd = side()) => PAGES[p].s.filter((q) => (!q.only || q.only === sd) && st.layers.find((l) => l.name === q.layer).on);
+function readAt(p, x, y, sd) {
+  const pg = PAGES[p];
+  if (x < -BLEED || y < -BLEED || x > pg.w + BLEED || y > pg.h + BLEED) return null;
+  const v = {};
+  st.inks.forEach((i) => { v[i.id] = 0; });
+  shapes(p, sd).forEach((q) => { if (inside(q, x, y)) v[q.ink] = Math.max(v[q.ink], q.t); });
+  return v;
+}
+const tacOf = (v) => Math.round(st.inks.filter((i) => !i.tech).reduce((a, i) => a + v[i.id], 0) * 100);
+function coverage(p) {
+  const pg = PAGES[p], acc = {}; let n = 0;
+  st.inks.forEach((i) => { acc[i.id] = 0; });
+  for (let y = 1; y < pg.h; y += 2) for (let x = 1; x < pg.w; x += 2) { const v = readAt(p, x, y, 'ref'); n++; for (const k in v) acc[k] += v[k]; }
+  for (const k in acc) acc[k] /= n;
+  return acc;
+}
+
+// ── Rendering ────────────────────────────────────────────────────────────────
+const svg = $('page'), area = $('area');
+function shapeSvg(q, ink) {
+  const op = ink.id === 'V' ? q.t * 0.45 : q.t;
+  const f = `fill="${ink.rgb}" fill-opacity="${op}"`;
+  if (q.k === 'r') return `<rect x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" ${f}/>`;
+  if (q.k === 'c') return `<circle cx="${q.cx}" cy="${q.cy}" r="${q.r}" ${f}/>`;
+  return `<text x="${q.x}" y="${q.y}" font-size="${q.size}" font-weight="${q.weight}" font-family="Inter,sans-serif" textLength="${q.w}" lengthAdjust="spacingAndGlyphs" ${f}>${esc(q.text)}</text>`;
+}
+function render() {
+  const pg = PAGES[st.page], W = pg.w + 2 * BLEED, H = pg.h + 2 * BLEED, sc = MMPX * st.zoom;
+  svg.setAttribute('viewBox', `${-BLEED} ${-BLEED} ${W} ${H}`);
+  svg.setAttribute('width', Math.round(W * sc));
+  svg.setAttribute('height', Math.round(H * sc));
+  const list = shapes(st.page);
+  let out = `<defs><clipPath id="cl"><rect x="${-BLEED}" y="${-BLEED}" width="${W}" height="${H}"/></clipPath></defs><rect x="${-BLEED}" y="${-BLEED}" width="${W}" height="${H}" fill="#fff"/><g clip-path="url(#cl)">`;
+  st.inks.forEach((ink) => {
+    if (!ink.on) return;
+    const parts = list.filter((q) => q.ink === ink.id).map((q) => shapeSvg(q, ink)).join('');
+    if (parts) out += `<g style="mix-blend-mode:multiply">${parts}</g>`;
+  });
+  out += '</g>';
+  const px = 1 / sc;
+  if (st.boxes) out += `<rect x="${-BLEED}" y="${-BLEED}" width="${W}" height="${H}" fill="none" stroke="#e6007e" stroke-width="${1.5 * px}" stroke-dasharray="${6 * px} ${4 * px}"/><rect x="0" y="0" width="${pg.w}" height="${pg.h}" fill="none" stroke="#00a0e3" stroke-width="${1.5 * px}"/>`;
+  if (st.cmp && st.cmp.mark) {
+    const ds = diffs();
+    ds.forEach((d, i) => {
+      const col = d[4] === 'ref' ? '#ff3b30' : '#2f7bff', cur = i === st.cmp.cur;
+      out += `<rect x="${d[0]}" y="${d[1]}" width="${d[2]}" height="${d[3]}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${(cur ? 3 : 1.5) * px}"/>`;
+      out += `<text x="${d[0] + d[2]}" y="${d[1] - 4 * px}" text-anchor="end" font-size="${12 * px}" font-weight="700" fill="${col}" font-family="Inter,sans-serif">${i + 1}</text>`;
+    });
+  }
+  st.samples.filter((s) => s.page === st.page).forEach((s) => {
+    out += `<circle cx="${s.x}" cy="${s.y}" r="${11 * px}" fill="#fff" stroke="#000" stroke-width="${1.5 * px}"/><text x="${s.x}" y="${s.y + 4 * px}" text-anchor="middle" font-size="${11 * px}" font-weight="700" font-family="Inter,sans-serif">${s.id}</text>`;
+  });
+  svg.innerHTML = out;
+  $('pg').textContent = `${st.page + 1} / ${PAGES.length}`;
+  $('prev').disabled = st.page === 0; $('next').disabled = st.page === PAGES.length - 1;
+  $('zv').textContent = `${Math.round(st.zoom * 100)} %`;
+  $('ps').textContent = `Trim ${pg.w} × ${pg.h} mm · bleed ${BLEED} mm`;
+}
+function setZoom(z, cx, cy) {
+  z = Math.min(64, Math.max(0.1, z));
+  const r = svg.getBoundingClientRect();
+  if (cx === undefined) { const a = area.getBoundingClientRect(); cx = a.left + a.width / 2; cy = a.top + a.height / 2; }
+  const mx = (cx - r.left) / r.width, my = (cy - r.top) / r.height;
+  st.zoom = z; render();
+  const r2 = svg.getBoundingClientRect();
+  area.scrollLeft += r2.left + mx * r2.width - cx;
+  area.scrollTop += r2.top + my * r2.height - cy;
+}
+function fit() {
+  const pg = PAGES[st.page], a = area.getBoundingClientRect();
+  st.zoom = Math.max(0.1, Math.min((a.width - 96) / ((pg.w + 6) * MMPX), (a.height - 96) / ((pg.h + 6) * MMPX)));
+  render(); area.scrollTo(0, 0);
+}
+function goto(p) { if (p < 0 || p >= PAGES.length) return; st.page = p; fit(); panels(); }
+
+// ── Tools & pointer handling ─────────────────────────────────────────────────
+function setTool(t) { st.tool = t; toolUi(); }
+function toolUi() {
+  const t = st.space ? 'hand' : st.tool;
+  document.querySelectorAll('[data-tool]').forEach((b) => { b.classList.toggle('on', b.dataset.tool === st.tool); b.setAttribute('aria-checked', b.dataset.tool === st.tool); });
+  area.className = t;
+}
+const toMm = (e) => { const r = svg.getBoundingClientRect(), pg = PAGES[st.page]; return { x: (e.clientX - r.left) / r.width * (pg.w + 6) - BLEED, y: (e.clientY - r.top) / r.height * (pg.h + 6) - BLEED }; };
+const ptrs = new Map();
+let pan = null, pinch = null;
+area.addEventListener('pointerdown', (e) => {
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  area.setPointerCapture(e.pointerId);
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: st.zoom }; pan = null; return;
+  }
+  const t = st.space ? 'hand' : st.tool;
+  if (t === 'hand' || e.button === 1) { pan = { x: e.clientX, y: e.clientY, sl: area.scrollLeft, st: area.scrollTop }; area.classList.add('panning'); }
+  else pan = { tap: true, x: e.clientX, y: e.clientY, t };
+});
+area.addEventListener('pointermove', (e) => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    setZoom(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2); return;
+  }
+  if (pan && !pan.tap) { area.scrollLeft = pan.sl - (e.clientX - pan.x); area.scrollTop = pan.st - (e.clientY - pan.y); }
+  if (e.pointerType === 'mouse') { const m = toMm(e); st.live = { ...m, v: readAt(st.page, m.x, m.y) }; liveUi(); }
+});
+const up = (e) => {
+  ptrs.delete(e.pointerId);
+  if (ptrs.size < 2) pinch = null;
+  if (pan && pan.tap && Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 8 && e.type === 'pointerup') {
+    if (pan.t === 'zoom') setZoom(st.zoom * (e.altKey || e.ctrlKey ? 0.5 : 2), e.clientX, e.clientY);
+    if (pan.t === 'drop') pin(toMm(e));
+  }
+  pan = null; area.classList.remove('panning');
+};
+area.addEventListener('pointerup', up); area.addEventListener('pointercancel', up);
+area.addEventListener('pointerleave', () => { st.live = null; liveUi(); });
+area.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY); }, { passive: false });
+area.addEventListener('contextmenu', (e) => { if (st.tool === 'zoom') e.preventDefault(); });
+function pin(m) {
+  const v = readAt(st.page, m.x, m.y);
+  if (!v) return;
+  const id = (st.samples.at(-1)?.id || 0) + 1;
+  st.samples.push({ id, page: st.page, x: m.x, y: m.y });
+  render(); st.tab = 'measure'; panels(); toast(`Sample ${id} pinned`);
+}
+
+// ── Panels ───────────────────────────────────────────────────────────────────
+const pct = (v) => `${Math.round(v * 100)} %`;
+function panels() {
+  document.querySelectorAll('.tab').forEach((b) => { b.classList.toggle('on', b.dataset.tab === st.tab); b.innerHTML = esc(b.dataset.tab[0].toUpperCase() + b.dataset.tab.slice(1)) + (b.dataset.tab === 'compare' && st.cmp ? '<span class="dot"></span>' : ''); });
+  ['inks', 'layers', 'measure', 'compare'].forEach((t) => { $('tb-' + t).hidden = t !== st.tab; });
+  ({ inks: inksUi, layers: layersUi, measure: measureUi, compare: compareUi })[st.tab]();
+  $('cmpBtn').classList.toggle('on', !!st.cmp);
+  $('boxes').classList.toggle('on', st.boxes);
+}
+function inksUi() {
+  const cov = coverage(st.page), auto = st.inks.filter((i) => i.rule).length;
+  const soloId = st.inks.filter((i) => i.on).length === 1 ? st.inks.find((i) => i.on).id : null;
+  const rows = st.inks.filter((i) => settings.showAutoHidden || !i.rule || i.on).map((i, n) => `
+   <li class="row ${i.on ? '' : 'off'}" data-ink="${i.id}">
+    <button class="b eye" title="Show or hide (${n + 1})" aria-pressed="${i.on}"><svg class="i"><use href="#i-${i.on ? 'eye' : 'eyeoff'}"/></svg></button>
+    <span class="sw" style="background:${i.rgb}"></span>
+    <span class="nm" title="Click to show only this plate">${esc(i.name)}${i.rule ? `<span class="tag" title="Hidden when a file opens, because of your setting “${esc(i.rule)}”"><svg class="i" style="width:11px;height:11px"><use href="#i-lock"/></svg>auto</span>` : ''}</span>
+    <span class="cov">${pct(cov[i.id])}<i><b style="width:${Math.min(100, cov[i.id] * 100)}%"></b></i></span>
+    <button class="b solo ${soloId === i.id ? 'on' : ''}" title="Solo: show only this plate (Alt+${n + 1})">Solo</button>
+    <button class="b more" title="More"><svg class="i"><use href="#i-more"/></svg></button>
+   </li>`).join('');
+  $('tb-inks').innerHTML = `<div class="hd"><h3>${st.inks.length} plates on page ${st.page + 1}</h3><button class="lnk" id="iAll">All</button><button class="lnk" id="iNone">None</button><button class="lnk" id="iDef" title="Back to your saved defaults">Defaults</button></div>
+   ${auto ? `<p class="sub">${auto} plate${auto > 1 ? 's are' : ' is'} hidden automatically by your settings.</p>` : ''}<ul class="rows">${rows}</ul>
+   <p class="fine" style="margin-top:12px">Coverage is the average over the trimmed page. Keys 1–9 switch plates; Alt+number shows a plate alone.</p>`;
+  $('iAll').onclick = () => { st.inks.forEach((i) => { i.on = true; }); update(); };
+  $('iNone').onclick = () => { st.inks.forEach((i) => { i.on = false; }); update(); };
+  $('iDef').onclick = () => { applyRules(); update(); toast('Plates and layers reset to your defaults'); };
+  $('tb-inks').querySelectorAll('.row').forEach((li) => {
+    const ink = st.inks.find((i) => i.id === li.dataset.ink);
+    li.querySelector('.eye').onclick = () => { ink.on = !ink.on; update(); };
+    li.querySelector('.nm').onclick = () => solo(ink);
+    li.querySelector('.solo').onclick = () => solo(ink);
+    li.querySelector('.more').onclick = (e) => menu(e.currentTarget, [
+      ['Show only this plate', () => solo(ink)],
+      ink.rule ? [`Stop hiding “${ink.rule}” automatically`, () => { settings.hidePlates = settings.hidePlates.filter((r) => r !== ink.rule); ink.rule = null; save('Setting saved in this browser'); update(); }]
+        : ['Always hide this plate', () => { settings.hidePlates.push(ink.name); ink.rule = ink.name; ink.on = false; save(`“${ink.name}” will be hidden in every file`); update(); }],
+    ]);
+  });
+}
+function solo(ink) {
+  const already = ink.on && st.inks.every((i) => i === ink || !i.on);
+  st.inks.forEach((i) => { i.on = already ? !i.rule : i === ink; });
+  update();
+}
+function layersUi() {
+  const rows = st.layers.map((l) => `<li class="row lyr ${l.on ? '' : 'off'}" data-l="${esc(l.name)}">
+    <button class="b eye" aria-pressed="${l.on}" title="Show or hide"><svg class="i"><use href="#i-${l.on ? 'eye' : 'eyeoff'}"/></svg></button>
+    <span class="nm">${esc(l.name)}${l.rule ? `<span class="tag" title="Hidden because of your setting “${esc(l.rule)}”"><svg class="i" style="width:11px;height:11px"><use href="#i-lock"/></svg>auto</span>` : ''}</span>
+    <button class="b more" title="More"><svg class="i"><use href="#i-more"/></svg></button></li>`).join('');
+  $('tb-layers').innerHTML = `<div class="hd"><h3>Layers (optional content)</h3><button class="lnk" id="lAll">All</button><button class="lnk" id="lNone">None</button></div><ul class="rows">${rows}</ul>`;
+  $('lAll').onclick = () => { st.layers.forEach((l) => { l.on = true; }); update(); };
+  $('lNone').onclick = () => { st.layers.forEach((l) => { l.on = false; }); update(); };
+  $('tb-layers').querySelectorAll('.row').forEach((li) => {
+    const l = st.layers.find((x) => x.name === li.dataset.l);
+    li.querySelector('.eye').onclick = () => { l.on = !l.on; update(); };
+    li.querySelector('.more').onclick = (e) => menu(e.currentTarget, [
+      l.rule ? [`Stop hiding “${l.rule}” automatically`, () => { settings.hideLayers = settings.hideLayers.filter((r) => r !== l.rule); l.rule = null; save('Setting saved in this browser'); update(); }]
+        : ['Always hide this layer', () => { settings.hideLayers.push(l.name); l.rule = l.name; l.on = false; save(`Layer “${l.name}” will be hidden in every file`); update(); }],
+    ]);
+  });
+}
+function inkLines(v, v2) {
+  return st.inks.map((i) => `<div class="r"><span class="sw" style="background:${i.rgb};width:14px;height:14px"></span><span style="color:${i.on ? 'inherit' : 'var(--dim)'}">${esc(i.name)}</span>
+   <span class="bar2"><b style="width:${v[i.id] * 100}%;background:${i.rgb}"></b></span><span>${v2 ? `${Math.round(v[i.id] * 100)} → ${Math.round(v2[i.id] * 100)}` : pct(v[i.id])}</span></div>`).join('');
+}
+function measureUi() {
+  const L = st.live && st.live.v;
+  const v2 = L && st.cmp ? readAt(st.page, st.live.x, st.live.y, side() === 'ref' ? 'cmp' : 'ref') : null;
+  const tac = L ? tacOf(L) : 0;
+  const live = L ? `${inkLines(L, v2)}<div class="tac ${tac > settings.tacLimit ? 'hot' : ''}"><span>Total ink (TAC)</span><span>${tac} %${tac > settings.tacLimit ? ' · over limit' : ''}</span></div>`
+    : '<p class="sub" style="margin:0">Move the mouse over the page. On iPad: choose the eyedropper and tap.</p>';
+  const smp = st.samples.map((s) => {
+    const v = readAt(s.page, s.x, s.y);
+    return `<div class="smp"><span class="badge">${s.id}</span><div><div class="fine">Page ${s.page + 1} · ${s.x.toFixed(1)} / ${s.y.toFixed(1)} mm · TAC ${tacOf(v)} %</div><div class="vals">${st.inks.filter((i) => v[i.id] > 0).map((i) => `<span><b>${esc(i.name)}</b> ${pct(v[i.id])}</span>`).join('') || 'Paper white'}</div></div><button class="b" data-del="${s.id}" title="Remove"><svg class="i"><use href="#i-x"/></svg></button></div>`;
+  }).join('');
+  $('tb-measure').innerHTML = `<div class="hd"><h3>Densitometer</h3><span class="fine">TAC limit ${settings.tacLimit} %</span></div><div class="card live">${live}</div>
+   <div class="hd"><h3>Pinned samples</h3>${st.samples.length ? '<button class="lnk" id="sClr">Clear all</button>' : ''}</div>
+   ${smp || '<div class="empty"><strong>No samples yet</strong>Choose the eyedropper (D) and tap the page to pin a measurement.<br><button class="b out" id="sTool"><svg class="i"><use href="#i-drop"/></svg>Eyedropper</button></div>'}`;
+  $('sClr') && ($('sClr').onclick = () => { st.samples = []; render(); panels(); });
+  $('sTool') && ($('sTool').onclick = () => setTool('drop'));
+  $('tb-measure').querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { st.samples = st.samples.filter((s) => s.id !== +b.dataset.del); render(); panels(); }; });
+}
+function diffs() {
+  const c = st.cmp; if (!c) return [];
+  return PAGES[st.page].diffs.filter((d) => c.threshold <= 25 || d[3] > 10);
+}
+function compareUi() {
+  const c = st.cmp, el = $('tb-compare');
+  if (!c) {
+    el.innerHTML = `<div class="empty"><strong>Compare with another file</strong>Drop a second PDF or the TIFF separations from your RIP here. Several TIFFs can be chosen at once; plates are matched by name.<br><button class="b pri" id="cPick">Choose files…</button><br><button class="lnk" id="cDemo">Try it with sample data</button></div>
+     <p class="fine" style="margin-top:14px">Your saved defaults: threshold ${settings.compare.threshold} %, ${['no', 'light', 'medium', '', 'strong'][settings.compare.smooth]} smoothing, ${settings.compare.dpi} dpi.</p>`;
+    $('cPick').onclick = startDemo; $('cDemo').onclick = startDemo; return;
+  }
+  const ds = diffs(), ch = ['Cyan', 'Magenta', 'Yellow', 'Black', 'PANTONE 185 C', '(not compared)'];
+  el.innerHTML = `<div class="card"><div class="hd" style="margin:0"><h3>Alpine_Tea_RIP_2400dpi.tif</h3><button class="lnk" id="cClose">Close</button></div><div class="fine">7 TIFF separations · 2400 dpi · G4</div></div>
+   <div class="tg"><span>Mark differences</span><input type="checkbox" class="sw2" id="cMark" ${c.mark ? 'checked' : ''}></div>
+   <div class="legend"><span><i style="background:#ff3b30"></i>more ink in reference</span><span><i style="background:#2f7bff"></i>more ink in comparison</span></div>
+   <div class="nav3"><button class="b out" id="cPrev" title="Previous difference (Shift+N)" ${ds.length ? '' : 'disabled'}><svg class="i"><use href="#i-left"/></svg></button><span>${ds.length ? `Area <b>${c.cur + 1}</b> of ${ds.length}` : 'No differences on this page'}</span><button class="b out" id="cNext" title="Next difference (N)" ${ds.length ? '' : 'disabled'}><svg class="i"><use href="#i-right"/></svg></button></div>
+   <details open><summary>Sensitivity</summary>
+    <div class="fld"><label for="cThr">Threshold</label><input type="range" id="cThr" min="1" max="50" value="${c.threshold}"><output id="cThrV">${c.threshold} %</output></div>
+    <div class="fld"><span>Smoothing</span><div class="segs" data-k="smooth">${[[0, 'Off'], [1, 'Light'], [2, 'Med'], [4, 'Strong']].map(([v, l]) => `<button data-v="${v}" class="${c.smooth === v ? 'on' : ''}">${l}</button>`).join('')}</div><span></span></div>
+    <div class="fld"><span>Ignore lines</span><div class="segs" data-k="ignore">${[[0, 'None'], [1, '2 px'], [2, '4 px']].map(([v, l]) => `<button data-v="${v}" class="${c.ignore === v ? 'on' : ''}">${l}</button>`).join('')}</div><span></span></div>
+   </details>
+   <details><summary>Alignment and resolution</summary>
+    <div class="fld"><label for="cDpi">Resolution</label><select id="cDpi">${[72, 150, 300].map((d) => `<option ${c.dpi === d ? 'selected' : ''} value="${d}">${d} dpi</option>`).join('')}</select><span></span></div>
+    <div class="fld"><label for="cFit">Size</label><select id="cFit"><option value="size">Real size, centred</option><option value="page" ${c.fit === 'page' ? 'selected' : ''}>Fit to page</option></select><span></span></div>
+    <div class="fld"><label>Offset X/Y</label><div style="display:flex;gap:6px"><input type="number" step="0.1" value="0" inputmode="decimal" aria-label="Offset X in mm"><input type="number" step="0.1" value="0" inputmode="decimal" aria-label="Offset Y in mm"></div><span class="fine">mm</span></div>
+    <div class="tg"><span>Invert TIFF (negative)</span><input type="checkbox" class="sw2"></div>
+   </details>
+   <details><summary>Plate mapping</summary><p class="fine">Hidden plates are not compared.</p>
+    ${st.inks.map((i, n) => `<div class="map"><span class="sw" style="background:${i.rgb}"></span><span>${esc(i.name)}</span><select aria-label="Comparison plate for ${esc(i.name)}">${ch.map((x, m) => `<option ${(n < 5 ? [2, 1, 0, 4, 3][n] : 5) === m ? 'selected' : ''}>${x}</option>`).join('')}</select></div>`).join('')}
+   </details>
+   <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="b out" id="cSave">Save as my defaults</button></div>`;
+  $('cClose').onclick = () => { st.cmp = null; clearInterval(blinkT); $('pill').hidden = true; update(); };
+  $('cMark').onchange = (e) => { c.mark = e.target.checked; render(); };
+  $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
+  $('cThr').oninput = (e) => { c.threshold = +e.target.value; $('cThrV').textContent = `${c.threshold} %`; c.cur = 0; render(); };
+  $('cThr').onchange = () => panels();
+  el.querySelectorAll('.segs').forEach((g) => g.querySelectorAll('button').forEach((b) => { b.onclick = () => { c[g.dataset.k] = +b.dataset.v; panels(); }; }));
+  $('cDpi').onchange = (e) => { c.dpi = +e.target.value; };
+  $('cFit').onchange = (e) => { c.fit = e.target.value; };
+  $('cSave').onclick = () => { settings.compare = { threshold: c.threshold, smooth: c.smooth, ignore: c.ignore, dpi: c.dpi, fit: c.fit }; save('Comparison settings saved as your defaults'); };
+}
+let blinkT = null;
+function startDemo() { st.cmp = { ...settings.compare, view: 'ref', mark: true, cur: 0 }; $('pill').hidden = false; viewUi(); update(); }
+function viewUi() { if (!st.cmp) return; $('vRef').classList.toggle('on', st.cmp.view === 'ref'); $('vCmp').classList.toggle('on', st.cmp.view === 'cmp'); }
+function toggleView() { if (!st.cmp) return; st.cmp.view = st.cmp.view === 'ref' ? 'cmp' : 'ref'; viewUi(); render(); if (st.tab === 'measure') measureUi(); }
+function step(d) {
+  const ds = diffs(); if (!st.cmp || !ds.length) return;
+  st.cmp.cur = (st.cmp.cur + d + ds.length) % ds.length; render(); if (st.tab === 'compare') compareUi();
+  const r = ds[st.cmp.cur], b = svg.getBoundingClientRect(), a = area.getBoundingClientRect(), pg = PAGES[st.page];
+  const cx = b.left + (r[0] + r[2] / 2 + BLEED) / (pg.w + 6) * b.width, cy = b.top + (r[1] + r[3] / 2 + BLEED) / (pg.h + 6) * b.height;
+  area.scrollBy({ left: cx - (a.left + a.width / 2), top: cy - (a.top + a.height / 2), behavior: 'smooth' });
+}
+$('vRef').onclick = () => { if (st.cmp.view !== 'ref') toggleView(); };
+$('vCmp').onclick = () => { if (st.cmp.view !== 'cmp') toggleView(); };
+$('blink').onclick = () => { if (blinkT) { clearInterval(blinkT); blinkT = null; $('blink').classList.remove('on'); } else { blinkT = setInterval(toggleView, 600); $('blink').classList.add('on'); } };
+
+function liveUi() {
+  const L = st.live;
+  $('cur').textContent = L ? `x ${L.x.toFixed(1)}  y ${L.y.toFixed(1)} mm` : 'x – y – mm';
+  if (!L || !L.v) { $('rd').textContent = 'Move over the page to measure'; }
+  else $('rd').innerHTML = st.inks.filter((i) => !i.tech).map((i) => `<span>${esc(i.id === 'P' ? '185 C' : i.id)} <b>${Math.round(L.v[i.id] * 100)}</b></span>`).join('') + `<span>TAC <b style="color:${tacOf(L.v) > settings.tacLimit ? 'var(--warn)' : 'inherit'}">${tacOf(L.v)} %</b></span>`;
+  if (st.tab === 'measure') measureUi();
+}
+function update() { render(); panels(); }
+
+// ── Menus, toast, dialogs ────────────────────────────────────────────────────
+let menuEl = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; }
+function menu(anchor, items) {
+  closeMenu();
+  menuEl = document.createElement('div'); menuEl.className = 'menu';
+  items.forEach(([label, fn]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { closeMenu(); fn(); }; menuEl.append(b); });
+  document.body.append(menuEl);
+  const r = anchor.getBoundingClientRect(), m = menuEl.getBoundingClientRect();
+  menuEl.style.left = `${Math.max(8, Math.min(r.right - m.width, innerWidth - m.width - 8))}px`;
+  menuEl.style.top = `${r.bottom + m.height + 8 > innerHeight ? r.top - m.height - 4 : r.bottom + 4}px`;
+  setTimeout(() => document.addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, { once: true }));
+}
+let toastT;
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+
+function chipsHtml(list, k) { return list.map((r, n) => `<span class="chip">${esc(r)}<button data-rm="${k}:${n}" aria-label="Remove ${esc(r)}"><svg class="i" style="width:14px;height:14px"><use href="#i-x"/></svg></button></span>`).join('') || '<span class="fine">None</span>'; }
+function settingsUi() {
+  const s = settings;
+  $('setBody').innerHTML = `<p class="fine">Saved in this browser only (on this Mac or this iPad). Use “Copy settings” to move them to another device.</p>
+   <h4>Always hide these plates when a file opens</h4><p class="fine" style="margin:0">A plate is hidden if its name contains one of these words (upper/lower case does not matter).</p>
+   <div class="chips">${chipsHtml(s.hidePlates, 'hidePlates')}</div><div class="add"><input type="text" id="addP" placeholder="e.g. Dieline, Lack, White" aria-label="Plate name to hide"><button class="b out" data-add="hidePlates">Add</button></div>
+   <h4>Always hide these layers</h4><div class="chips">${chipsHtml(s.hideLayers, 'hideLayers')}</div><div class="add"><input type="text" id="addL" placeholder="e.g. Technical info" aria-label="Layer name to hide"><button class="b out" data-add="hideLayers">Add</button></div>
+   <div class="tg"><span>List auto-hidden plates (greyed out)</span><input type="checkbox" class="sw2" id="sAuto" ${s.showAutoHidden ? 'checked' : ''}></div>
+   <h4>When a file opens</h4>
+   <div class="fld"><label for="sTool">Tool</label><select id="sTool">${[['hand', 'Hand'], ['zoom', 'Magnifier'], ['drop', 'Eyedropper']].map(([v, l]) => `<option value="${v}" ${s.defaultTool === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span></span></div>
+   <div class="fld"><label for="sZoom">Zoom</label><select id="sZoom">${[['fit', 'Fit page'], ['width', 'Fit width'], ['100', '100 %']].map(([v, l]) => `<option value="${v}" ${s.openZoom === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span></span></div>
+   <div class="tg"><span>Reopen a file at the last page viewed</span><input type="checkbox" class="sw2" id="sPage" ${s.rememberPage ? 'checked' : ''}></div>
+   <h4>Measuring</h4>
+   <div class="fld"><label for="sTac">TAC warning</label><input type="range" id="sTac" min="200" max="400" step="5" value="${s.tacLimit}"><output id="sTacV">${s.tacLimit} %</output></div>
+   <h4>Comparison defaults</h4><p class="fine" style="margin:0">Threshold ${s.compare.threshold} % · smoothing ${s.compare.smooth} · ${s.compare.dpi} dpi. Change them in the Compare panel and press “Save as my defaults”.</p>
+   <h4>Backup</h4><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b out" id="sExp">Copy settings</button><button class="b out" id="sImp">Paste settings</button><button class="b out" id="sReset">Reset all</button></div>
+   <textarea id="sJson" hidden style="width:100%;height:120px;margin-top:8px;background:#141518;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:13px ui-monospace,monospace;padding:8px"></textarea>`;
+  const b = $('setBody');
+  b.querySelectorAll('[data-rm]').forEach((x) => { x.onclick = () => { const [k, n] = x.dataset.rm.split(':'); settings[k].splice(+n, 1); save(); settingsUi(); }; });
+  b.querySelectorAll('[data-add]').forEach((x) => { x.onclick = () => { const inp = x.previousElementSibling, v = inp.value.trim(); if (v) { settings[x.dataset.add].push(v); save(); settingsUi(); } }; });
+  b.querySelectorAll('.add input').forEach((inp) => { inp.onkeydown = (e) => { if (e.key === 'Enter') inp.nextElementSibling.click(); }; });
+  $('sAuto').onchange = (e) => { s.showAutoHidden = e.target.checked; save(); };
+  $('sTool').onchange = (e) => { s.defaultTool = e.target.value; save(); };
+  $('sZoom').onchange = (e) => { s.openZoom = e.target.value; save(); };
+  $('sPage').onchange = (e) => { s.rememberPage = e.target.checked; save(); };
+  $('sTac').oninput = (e) => { s.tacLimit = +e.target.value; $('sTacV').textContent = `${s.tacLimit} %`; };
+  $('sTac').onchange = () => save();
+  $('sExp').onclick = async () => { const t = $('sJson'); t.hidden = false; t.value = JSON.stringify(settings, null, 2); try { await navigator.clipboard.writeText(t.value); toast('Settings copied'); } catch { t.select(); } };
+  $('sImp').onclick = () => { const t = $('sJson'); if (t.hidden) { t.hidden = false; t.value = ''; t.placeholder = 'Paste settings here, then press “Paste settings” again'; t.focus(); return; } try { settings = { ...structuredClone(DEFAULTS), ...JSON.parse(t.value) }; save('Settings imported'); settingsUi(); } catch { toast('That is not a settings text'); } };
+  $('sReset').onclick = () => { settings = structuredClone(DEFAULTS); save('Settings reset'); settingsUi(); };
+}
+$('dlgSet').addEventListener('close', () => { applyRules(); update(); });
+
+// ── Shortcuts: one list drives keys, tooltips and the overview ───────────────
+const SC = [
+  ['Navigate', '← / PageUp', 'Previous page', (e) => e.key === 'ArrowLeft' || e.key === 'PageUp', () => goto(st.page - 1)],
+  ['Navigate', '→ / PageDown', 'Next page', (e) => e.key === 'ArrowRight' || e.key === 'PageDown', () => goto(st.page + 1)],
+  ['Zoom', '+', 'Zoom in', (e) => e.key === '+' || e.key === '=', () => setZoom(st.zoom * 1.25)],
+  ['Zoom', '−', 'Zoom out', (e) => e.key === '-', () => setZoom(st.zoom / 1.25)],
+  ['Zoom', '0', 'Fit page', (e) => e.key === '0', fit],
+  ['Zoom', '⌘/Ctrl + scroll, pinch', 'Zoom at the pointer', null, null, true],
+  ['Tools', 'H', 'Hand', (e) => e.code === 'KeyH', () => setTool('hand'), true],
+  ['Tools', 'Space (hold)', 'Hand while held', null, null],
+  ['Tools', 'Z', 'Magnifier (Option/Ctrl+click: out)', (e) => e.code === 'KeyZ', () => setTool('zoom')],
+  ['Tools', 'D', 'Eyedropper', (e) => e.code === 'KeyD', () => setTool('drop')],
+  ['Tools', 'Esc', 'Back to the hand', (e) => e.key === 'Escape', () => { closeMenu(); setTool('hand'); }],
+  ['View', 'B', 'Page boxes', (e) => e.code === 'KeyB', () => { st.boxes = !st.boxes; update(); }],
+  ['View', '1 – 9', 'Show or hide plate 1–9', (e) => /^Digit[1-9]$/.test(e.code) && !e.altKey, (e) => { const i = st.inks[+e.code.slice(5) - 1]; if (i) { i.on = !i.on; update(); } }, true],
+  ['View', 'Alt + 1 – 9', 'Show plate alone', (e) => /^Digit[1-9]$/.test(e.code) && e.altKey, (e) => { const i = st.inks[+e.code.slice(5) - 1]; if (i) solo(i); }, true],
+  ['View', 'A', 'All plates on', (e) => e.code === 'KeyA', () => { st.inks.forEach((i) => { i.on = true; }); update(); }, true],
+  ['View', 'P', 'Side panel', (e) => e.code === 'KeyP', () => togglePanel(), true],
+  ['Compare', 'C', 'Compare panel', (e) => e.code === 'KeyC', () => { st.tab = 'compare'; if (!st.panel) togglePanel(); panels(); }, true],
+  ['Compare', 'X', 'Reference ⇄ comparison', (e) => e.code === 'KeyX', toggleView],
+  ['Compare', 'N', 'Next difference', (e) => e.code === 'KeyN' && !e.shiftKey, () => step(1)],
+  ['Compare', 'Shift + N', 'Previous difference', (e) => e.code === 'KeyN' && e.shiftKey, () => step(-1)],
+  ['Help', '?', 'This overview', (e) => e.key === '?', () => openKeys()],
+];
+function openKeys() {
+  const groups = [...new Set(SC.map((s) => s[0]))];
+  $('keysBody').innerHTML = groups.map((g) => `<div><h4>${g}</h4>${SC.filter((s) => s[0] === g).map((s) => `<div class="k"><span>${esc(s[2])}${s[5] ? '<span class="new">NEW</span>' : ''}</span><kbd>${esc(s[1])}</kbd></div>`).join('')}</div>`).join('');
+  $('dlgKeys').showModal();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest('input,select,textarea') || document.querySelector('dialog[open]')) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!st.space) { st.space = true; toolUi(); } return; }
+  if (e.metaKey || e.ctrlKey) return;
+  const s = SC.find((x) => x[3] && x[3](e));
+  if (s) { e.preventDefault(); s[4](e); }
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') { st.space = false; toolUi(); } });
+window.addEventListener('keydown', (e) => { if (st.tool === 'zoom') area.classList.toggle('out', e.altKey || e.ctrlKey); });
+window.addEventListener('keyup', (e) => area.classList.toggle('out', e.altKey || e.ctrlKey));
+
+// ── Wiring ───────────────────────────────────────────────────────────────────
+function togglePanel() { st.panel = !st.panel; $('main').classList.toggle('closed', !st.panel); $('panelBtn').classList.toggle('on', st.panel); }
+document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
+document.querySelectorAll('.tab').forEach((b) => { b.onclick = () => { st.tab = b.dataset.tab; if (!st.panel) togglePanel(); panels(); }; });
+$('prev').onclick = () => goto(st.page - 1); $('next').onclick = () => goto(st.page + 1);
+$('zin').onclick = () => setZoom(st.zoom * 1.25); $('zout').onclick = () => setZoom(st.zoom / 1.25); $('fit').onclick = fit;
+$('boxes').onclick = () => { st.boxes = !st.boxes; update(); };
+$('cmpBtn').onclick = () => { st.tab = 'compare'; if (!st.panel) togglePanel(); panels(); };
+$('keysBtn').onclick = openKeys;
+$('setBtn').onclick = () => { settingsUi(); $('dlgSet').showModal(); };
+$('panelBtn').onclick = togglePanel; $('grip').onclick = togglePanel;
+$('open').onclick = () => toast('In the real app this opens the file picker');
+function route() { const n = location.hash === '#notes'; $('notes').hidden = !n; $('app').hidden = n; if (!n) requestAnimationFrame(fit); }
+window.addEventListener('hashchange', route);
+const small = matchMedia('(max-width:860px)').matches;
+if (small) togglePanel(); else $('panelBtn').classList.add('on');
+toolUi(); panels(); route();
+}
+</script>
+</body>
+</html>
